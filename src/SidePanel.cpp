@@ -18,9 +18,19 @@ bool SidePanel::isOnLeft() const
     return position == SidePosition::Left;
 }
 
+bool SidePanel::isCollapsed() const
+{
+    return collapsed;
+}
+
 void SidePanel::toggle()
 {
     collapsed = !collapsed;
+}
+
+void SidePanel::expand()
+{
+    collapsed = false;
 }
 
 void SidePanel::setPosition(
@@ -41,9 +51,7 @@ Rect SidePanel::getHandleRect(
     const Rect& bounds) const
 {
     if (collapsed)
-    {
         return {};
-    }
 
     return
     {
@@ -148,7 +156,12 @@ void SidePanel::renderDragHandle(
 
 void SidePanel::render(
     const Rect& bounds,
-    const ControlState& controls) const
+    const ControlState& controls,
+    const ToolState& tools,
+    const GridSettings& settings,
+    const TextRenderer& text,
+    int framebufferWidth,
+    int framebufferHeight) const
 {
     Panel::renderRectangle(
         bounds,
@@ -169,11 +182,22 @@ void SidePanel::render(
         controls
     );
 
-    if (!collapsed)
+    if (collapsed)
+        return;
+
+    renderDragHandle(
+        getHandleRect(bounds),
+        controls
+    );
+
+    if (tools.selected == Tool::Grid)
     {
-        renderDragHandle(
-            getHandleRect(bounds),
-            controls
+        settings.render(
+            bounds,
+            controls,
+            text,
+            framebufferWidth,
+            framebufferHeight
         );
     }
 }

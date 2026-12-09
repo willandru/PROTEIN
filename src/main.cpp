@@ -10,7 +10,14 @@ int main()
         return 1;
     }
 
-    Interface interface(window.getHandle());
+    Interface interface(
+        window.getHandle()
+    );
+
+    if (!interface.initialize())
+    {
+        return 1;
+    }
 
     while (!window.shouldClose())
     {

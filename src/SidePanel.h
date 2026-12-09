@@ -1,6 +1,9 @@
 #pragma once
 
 #include "Panel.h"
+#include "ToolState.h"
+#include "GridSettings.h"
+#include "TextRenderer.h"
 
 enum class SidePosition
 {
@@ -21,7 +24,11 @@ public:
 
     bool isOnLeft() const;
 
+    bool isCollapsed() const;
+
     void toggle();
+
+    void expand();
 
     void setPosition(
         SidePosition newPosition
@@ -37,13 +44,19 @@ public:
 
     void render(
         const Rect& bounds,
-        const ControlState& controls
+        const ControlState& controls,
+        const ToolState& tools,
+        const GridSettings& settings,
+        const TextRenderer& text,
+        int framebufferWidth,
+        int framebufferHeight
     ) const;
 
 private:
     bool collapsed = false;
 
-    SidePosition position = SidePosition::Right;
+    SidePosition position =
+        SidePosition::Right;
 
     int getHeaderCenterY(
         const Rect& bounds

@@ -7,6 +7,10 @@
 #include "SidePanel.h"
 #include "MainPanel.h"
 
+#include "ToolState.h"
+#include "GridSettings.h"
+#include "TextRenderer.h"
+
 struct GLFWwindow;
 struct GLFWcursor;
 
@@ -19,6 +23,8 @@ public:
 
     Interface(const Interface&) = delete;
     Interface& operator=(const Interface&) = delete;
+
+    bool initialize();
 
     bool isValidFramebuffer(
         int width,
@@ -53,13 +59,26 @@ private:
     SidePanel sidePanel;
     MainPanel mainPanel;
 
+    ToolState tools;
+
+    GridSettings gridSettings;
+
+    TextRenderer textRenderer;
+
     ControlState controls;
 
     bool dragging = false;
+
+    bool rotatingCamera = false;
+
     bool previousMousePressed = false;
+
+    double previousMouseX = 0.0;
+    double previousMouseY = 0.0;
 
     GLFWcursor* defaultCursor = nullptr;
     GLFWcursor* handCursor = nullptr;
+    GLFWcursor* textCursor = nullptr;
 
     Layout calculateLayout(
         int width,
@@ -76,10 +95,31 @@ private:
         Control control
     );
 
+    void applyGridSettings();
+
     bool getMousePosition(
         int framebufferWidth,
         int framebufferHeight,
         double& mouseX,
         double& mouseY
     ) const;
+
+    static void scrollCallback(
+        GLFWwindow* window,
+        double xOffset,
+        double yOffset
+    );
+
+    static void characterCallback(
+        GLFWwindow* window,
+        unsigned int character
+    );
+
+    static void keyCallback(
+        GLFWwindow* window,
+        int key,
+        int scancode,
+        int action,
+        int mods
+    );
 };

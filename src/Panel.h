@@ -20,7 +20,13 @@ enum class Control
     TopToggle,
     BottomToggle,
     SideToggle,
-    DragHandle
+    DragHandle,
+    SpaceTool,
+    GridTool,
+    GridX,
+    GridY,
+    GridZ,
+    GridApply
 };
 
 struct Rect
