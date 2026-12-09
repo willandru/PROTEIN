@@ -1,0 +1,71 @@
+﻿species_id,name,common_name,symbol,atomic_number,mass_number,charge,protons,neutrons,electrons,neutral_isotope_mass,electron_configuration,shell_count,subshell_count,orbital_count,unpaired_electrons,electronic_state,electronic_spin,nuclear_state,nuclear_spin,nuclear_stability
+1,Hidrógeno-1 (neutro),Protio,¹H,1,1,0,1,0,1,1.007825031898,1s1,1,1,1,1,ground_state,0.5,ground_state,0.5,True
+2,Hidrógeno-1 (carga +1),Protón,¹H⁺,1,1,1,1,0,0,1.007825031898,none,0,0,0,0,not_applicable,0.0,ground_state,0.5,True
+3,Hidrógeno-1 (carga -1),Hidruro,¹H⁻,1,1,-1,1,0,2,1.007825031898,1s2,1,1,1,0,ground_state,0.0,ground_state,0.5,True
+4,Hidrógeno-2 (neutro),Deuterio,²H,1,2,0,1,1,1,2.014101777844,1s1,1,1,1,1,ground_state,0.5,ground_state,1.0,True
+5,Hidrógeno-3 (neutro),Tritio,³H,1,3,0,1,2,1,3.01604928132,1s1,1,1,1,1,ground_state,0.5,ground_state,0.5,False
+6,Helio-3 (neutro),Helio-3,³He,2,3,0,2,1,2,3.01602932197,1s2,1,1,1,0,ground_state,0.0,ground_state,0.5,True
+7,Helio-4 (neutro),Helio-4,⁴He,2,4,0,2,2,2,4.00260325413,1s2,1,1,1,0,ground_state,0.0,ground_state,0.0,True
+8,Litio-7 (neutro),Litio-7,⁷Li,3,7,0,3,4,3,7.01600343426,1s2 2s1,2,2,2,1,ground_state,0.5,ground_state,1.5,True
+9,Litio-7 (carga +1),Catión litio,⁷Li⁺,3,7,1,3,4,2,7.01600343426,1s2,1,1,1,0,ground_state,0.0,ground_state,1.5,True
+10,Berilio-9 (neutro),Berilio-9,⁹Be,4,9,0,4,5,4,9.012183062,1s2 2s2,2,2,2,0,ground_state,0.0,ground_state,1.5,True
+11,Berilio-9 (carga +2),Catión berilio,⁹Be²⁺,4,9,2,4,5,2,9.012183062,1s2,1,1,1,0,ground_state,0.0,ground_state,1.5,True
+12,Boro-11 (neutro),Boro-11,¹¹B,5,11,0,5,6,5,11.009305166,1s2 2s2 2p1,2,3,3,1,ground_state,0.5,ground_state,1.5,True
+13,Carbono-12 (neutro),Carbono-12,¹²C,6,12,0,6,6,6,12.0,1s2 2s2 2p2,2,3,4,2,ground_state,1.0,ground_state,0.0,True
+14,Carbono-12 (carga -1),Anión carbono,¹²C⁻,6,12,-1,6,6,7,12.0,1s2 2s2 2p3,2,3,5,3,ground_state,1.5,ground_state,0.0,True
+15,Carbono-13 (neutro),Carbono-13,¹³C,6,13,0,6,7,6,13.00335483534,1s2 2s2 2p2,2,3,4,2,ground_state,1.0,ground_state,0.5,True
+16,Carbono-14 (neutro),Carbono-14,¹⁴C,6,14,0,6,8,6,14.00324198862,1s2 2s2 2p2,2,3,4,2,ground_state,1.0,ground_state,0.0,False
+17,Nitrógeno-14 (neutro),Nitrógeno-14,¹⁴N,7,14,0,7,7,7,14.00307400425,1s2 2s2 2p3,2,3,5,3,ground_state,1.5,ground_state,1.0,True
+18,Nitrógeno-15 (neutro),Nitrógeno-15,¹⁵N,7,15,0,7,8,7,15.00010889827,1s2 2s2 2p3,2,3,5,3,ground_state,1.5,ground_state,0.5,True
+19,Oxígeno-16 (neutro),Oxígeno-16,¹⁶O,8,16,0,8,8,8,15.99491461926,1s2 2s2 2p4,2,3,5,2,ground_state,1.0,ground_state,0.0,True
+20,Oxígeno-16 (carga -1),Anión oxígeno,¹⁶O⁻,8,16,-1,8,8,9,15.99491461926,1s2 2s2 2p5,2,3,5,1,ground_state,0.5,ground_state,0.0,True
+21,Oxígeno-17 (neutro),Oxígeno-17,¹⁷O,8,17,0,8,9,8,16.99913175595,1s2 2s2 2p4,2,3,5,2,ground_state,1.0,ground_state,2.5,True
+22,Oxígeno-18 (neutro),Oxígeno-18,¹⁸O,8,18,0,8,10,8,17.99915961214,1s2 2s2 2p4,2,3,5,2,ground_state,1.0,ground_state,0.0,True
+23,Flúor-19 (neutro),Flúor-19,¹⁹F,9,19,0,9,10,9,18.99840316207,1s2 2s2 2p5,2,3,5,1,ground_state,0.5,ground_state,0.5,True
+24,Flúor-19 (carga -1),Fluoruro,¹⁹F⁻,9,19,-1,9,10,10,18.99840316207,1s2 2s2 2p6,2,3,5,0,ground_state,0.0,ground_state,0.5,True
+25,Neón-20 (neutro),Neón-20,²⁰Ne,10,20,0,10,10,10,19.99244017525,1s2 2s2 2p6,2,3,5,0,ground_state,0.0,ground_state,0.0,True
+26,Sodio-23 (neutro),Sodio-23,²³Na,11,23,0,11,12,11,22.98976928195,1s2 2s2 2p6 3s1,3,4,6,1,ground_state,0.5,ground_state,1.5,True
+27,Sodio-23 (carga +1),Catión sodio,²³Na⁺,11,23,1,11,12,10,22.98976928195,1s2 2s2 2p6,2,3,5,0,ground_state,0.0,ground_state,1.5,True
+28,Magnesio-24 (neutro),Magnesio-24,²⁴Mg,12,24,0,12,12,12,23.985041689,1s2 2s2 2p6 3s2,3,4,6,0,ground_state,0.0,ground_state,0.0,True
+29,Magnesio-24 (carga +2),Catión magnesio,²⁴Mg²⁺,12,24,2,12,12,10,23.985041689,1s2 2s2 2p6,2,3,5,0,ground_state,0.0,ground_state,0.0,True
+30,Aluminio-27 (neutro),Aluminio-27,²⁷Al,13,27,0,13,14,13,26.981538408,1s2 2s2 2p6 3s2 3p1,3,5,7,1,ground_state,0.5,ground_state,2.5,True
+31,Aluminio-27 (carga +3),Catión aluminio,²⁷Al³⁺,13,27,3,13,14,10,26.981538408,1s2 2s2 2p6,2,3,5,0,ground_state,0.0,ground_state,2.5,True
+32,Silicio-28 (neutro),Silicio-28,²⁸Si,14,28,0,14,14,14,27.97692653442,1s2 2s2 2p6 3s2 3p2,3,5,8,2,ground_state,1.0,ground_state,0.0,True
+33,Fósforo-31 (neutro),Fósforo-31,³¹P,15,31,0,15,16,15,30.97376199768,1s2 2s2 2p6 3s2 3p3,3,5,9,3,ground_state,1.5,ground_state,0.5,True
+34,Fósforo-31 (carga -1),Anión fósforo,³¹P⁻,15,31,-1,15,16,16,30.97376199768,1s2 2s2 2p6 3s2 3p4,3,5,9,2,ground_state,1.0,ground_state,0.5,True
+35,Azufre-32 (neutro),Azufre-32,³²S,16,32,0,16,16,16,31.97207117354,1s2 2s2 2p6 3s2 3p4,3,5,9,2,ground_state,1.0,ground_state,0.0,True
+36,Azufre-32 (carga -1),Anión azufre,³²S⁻,16,32,-1,16,16,17,31.97207117354,1s2 2s2 2p6 3s2 3p5,3,5,9,1,ground_state,0.5,ground_state,0.0,True
+37,Azufre-34 (neutro),Azufre-34,³⁴S,16,34,0,16,18,16,33.967867011,1s2 2s2 2p6 3s2 3p4,3,5,9,2,ground_state,1.0,ground_state,0.0,True
+38,Cloro-35 (neutro),Cloro-35,³⁵Cl,17,35,0,17,18,17,34.968852694,1s2 2s2 2p6 3s2 3p5,3,5,9,1,ground_state,0.5,ground_state,1.5,True
+39,Cloro-35 (carga -1),Cloruro,³⁵Cl⁻,17,35,-1,17,18,18,34.968852694,1s2 2s2 2p6 3s2 3p6,3,5,9,0,ground_state,0.0,ground_state,1.5,True
+40,Cloro-37 (neutro),Cloro-37,³⁷Cl,17,37,0,17,20,17,36.965902573,1s2 2s2 2p6 3s2 3p5,3,5,9,1,ground_state,0.5,ground_state,1.5,True
+41,Argón-40 (neutro),Argón-40,⁴⁰Ar,18,40,0,18,22,18,39.96238312204,1s2 2s2 2p6 3s2 3p6,3,5,9,0,ground_state,0.0,ground_state,0.0,True
+42,Potasio-39 (neutro),Potasio-39,³⁹K,19,39,0,19,20,19,38.96370648482,1s2 2s2 2p6 3s2 3p6 4s1,4,6,10,1,ground_state,0.5,ground_state,1.5,True
+43,Potasio-39 (carga +1),Catión potasio,³⁹K⁺,19,39,1,19,20,18,38.96370648482,1s2 2s2 2p6 3s2 3p6,3,5,9,0,ground_state,0.0,ground_state,1.5,True
+44,Calcio-40 (neutro),Calcio-40,⁴⁰Ca,20,40,0,20,20,20,39.96259085,1s2 2s2 2p6 3s2 3p6 4s2,4,6,10,0,ground_state,0.0,ground_state,0.0,True
+45,Calcio-40 (carga +2),Catión calcio,⁴⁰Ca²⁺,20,40,2,20,20,18,39.96259085,1s2 2s2 2p6 3s2 3p6,3,5,9,0,ground_state,0.0,ground_state,0.0,True
+46,Cromo-52 (neutro),Cromo-52,⁵²Cr,24,52,0,24,28,24,51.940504714,1s2 2s2 2p6 3s2 3p6 3d5 4s1,4,7,15,6,ground_state,3.0,ground_state,0.0,True
+47,Cromo-52 (carga +2),Cromo II,⁵²Cr²⁺,24,52,2,24,28,22,51.940504714,1s2 2s2 2p6 3s2 3p6 3d4,3,6,13,4,ground_state,2.0,ground_state,0.0,True
+48,Cromo-52 (carga +3),Cromo III,⁵²Cr³⁺,24,52,3,24,28,21,51.940504714,1s2 2s2 2p6 3s2 3p6 3d3,3,6,12,3,ground_state,1.5,ground_state,0.0,True
+49,Manganeso-55 (neutro),Manganeso-55,⁵⁵Mn,25,55,0,25,30,25,54.93804304,1s2 2s2 2p6 3s2 3p6 3d5 4s2,4,7,15,5,ground_state,2.5,ground_state,2.5,True
+50,Manganeso-55 (carga +2),Manganeso II,⁵⁵Mn²⁺,25,55,2,25,30,23,54.93804304,1s2 2s2 2p6 3s2 3p6 3d5,3,6,14,5,ground_state,2.5,ground_state,2.5,True
+51,Manganeso-55 (carga +3),Manganeso III,⁵⁵Mn³⁺,25,55,3,25,30,22,54.93804304,1s2 2s2 2p6 3s2 3p6 3d4,3,6,13,4,ground_state,2.0,ground_state,2.5,True
+52,Hierro-56 (neutro),Hierro-56,⁵⁶Fe,26,56,0,26,30,26,55.934935537,1s2 2s2 2p6 3s2 3p6 3d6 4s2,4,7,15,4,ground_state,2.0,ground_state,0.0,True
+53,Hierro-56 (carga +2),Ion ferroso,⁵⁶Fe²⁺,26,56,2,26,30,24,55.934935537,1s2 2s2 2p6 3s2 3p6 3d6,3,6,14,4,ground_state,2.0,ground_state,0.0,True
+54,Hierro-56 (carga +3),Ion férrico,⁵⁶Fe³⁺,26,56,3,26,30,23,55.934935537,1s2 2s2 2p6 3s2 3p6 3d5,3,6,14,5,ground_state,2.5,ground_state,0.0,True
+55,Cobalto-59 (neutro),Cobalto-59,⁵⁹Co,27,59,0,27,32,27,58.933193524,1s2 2s2 2p6 3s2 3p6 3d7 4s2,4,7,15,3,ground_state,1.5,ground_state,3.5,True
+56,Cobalto-59 (carga +2),Cobalto II,⁵⁹Co²⁺,27,59,2,27,32,25,58.933193524,1s2 2s2 2p6 3s2 3p6 3d7,3,6,14,3,ground_state,1.5,ground_state,3.5,True
+57,Cobalto-59 (carga +3),Cobalto III,⁵⁹Co³⁺,27,59,3,27,32,24,58.933193524,1s2 2s2 2p6 3s2 3p6 3d6,3,6,14,4,ground_state,2.0,ground_state,3.5,True
+58,Níquel-58 (neutro),Níquel-58,⁵⁸Ni,28,58,0,28,30,28,57.93534165,1s2 2s2 2p6 3s2 3p6 3d8 4s2,4,7,15,2,ground_state,1.0,ground_state,0.0,True
+59,Níquel-58 (carga +2),Níquel II,⁵⁸Ni²⁺,28,58,2,28,30,26,57.93534165,1s2 2s2 2p6 3s2 3p6 3d8,3,6,14,2,ground_state,1.0,ground_state,0.0,True
+60,Cobre-63 (neutro),Cobre-63,⁶³Cu,29,63,0,29,34,29,62.929597119,1s2 2s2 2p6 3s2 3p6 3d10 4s1,4,7,15,1,ground_state,0.5,ground_state,1.5,True
+61,Cobre-63 (carga +1),Ion cuproso,⁶³Cu⁺,29,63,1,29,34,28,62.929597119,1s2 2s2 2p6 3s2 3p6 3d10,3,6,14,0,ground_state,0.0,ground_state,1.5,True
+62,Cobre-63 (carga +2),Ion cúprico,⁶³Cu²⁺,29,63,2,29,34,27,62.929597119,1s2 2s2 2p6 3s2 3p6 3d9,3,6,14,1,ground_state,0.5,ground_state,1.5,True
+63,Zinc-64 (neutro),Zinc-64,⁶⁴Zn,30,64,0,30,34,30,63.929141776,1s2 2s2 2p6 3s2 3p6 3d10 4s2,4,7,15,0,ground_state,0.0,ground_state,0.0,True
+64,Zinc-64 (carga +2),Catión zinc,⁶⁴Zn²⁺,30,64,2,30,34,28,63.929141776,1s2 2s2 2p6 3s2 3p6 3d10,3,6,14,0,ground_state,0.0,ground_state,0.0,True
+65,Selenio-80 (neutro),Selenio-80,⁸⁰Se,34,80,0,34,46,34,79.916521761,1s2 2s2 2p6 3s2 3p6 3d10 4s2 4p4,4,8,18,2,ground_state,1.0,ground_state,0.0,True
+66,Selenio-80 (carga -1),Anión selenio,⁸⁰Se⁻,34,80,-1,34,46,35,79.916521761,1s2 2s2 2p6 3s2 3p6 3d10 4s2 4p5,4,8,18,1,ground_state,0.5,ground_state,0.0,True
+67,Bromo-79 (neutro),Bromo-79,⁷⁹Br,35,79,0,35,44,35,78.918337574,1s2 2s2 2p6 3s2 3p6 3d10 4s2 4p5,4,8,18,1,ground_state,0.5,ground_state,1.5,True
+68,Bromo-79 (carga -1),Bromuro,⁷⁹Br⁻,35,79,-1,35,44,36,78.918337574,1s2 2s2 2p6 3s2 3p6 3d10 4s2 4p6,4,8,18,0,ground_state,0.0,ground_state,1.5,True
+69,Yodo-127 (neutro),Yodo-127,¹²⁷I,53,127,0,53,74,53,126.904472592,1s2 2s2 2p6 3s2 3p6 3d10 4s2 4p6 4d10 5s2 5p5,5,11,27,1,ground_state,0.5,ground_state,2.5,True
+70,Yodo-127 (carga -1),Yoduro,¹²⁷I⁻,53,127,-1,53,74,54,126.904472592,1s2 2s2 2p6 3s2 3p6 3d10 4s2 4p6 4d10 5s2 5p6,5,11,27,0,ground_state,0.0,ground_state,2.5,True
