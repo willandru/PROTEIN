@@ -3,7 +3,6 @@
 #include <glad/glad.h>
 #include <GLFW/glfw3.h>
 
-#include <cmath>
 #include <iostream>
 
 namespace
@@ -85,7 +84,6 @@ Interface::~Interface()
     if (handCursor) glfwDestroyCursor(handCursor);
     if (textCursor) glfwDestroyCursor(textCursor);
 }
-
 
 bool Interface::initialize()
 {
@@ -252,17 +250,36 @@ void Interface::clearFocus()
     atomSettings.clearFocus();
 }
 
-void Interface::synchronizeSelection()
+void Interface::synchronizeSelection(bool openEditor)
 {
     const auto* instance =
         mainPanel.getScene().getSelectedAtom();
 
-    if (tools.selected == Tool::EditAtom)
+    if (instance)
     {
-        if (instance)
+        if (openEditor)
+        {
+            clearFocus();
+
+            tools.selectEditAtom();
+
             atomSettings.beginEdit(*instance);
-        else
-            atomSettings.beginAdd();
+
+            sidePanel.expand();
+        }
+        else if (
+            tools.selected == Tool::EditAtom &&
+            atomSettings.getEditingId() != instance->instance_id
+        )
+        {
+            atomSettings.beginEdit(*instance);
+        }
+    }
+    else if (tools.selected == Tool::EditAtom)
+    {
+        atomSettings.beginAdd();
+
+        tools.clearTool();
     }
 
     int width = 0;
@@ -279,32 +296,21 @@ void Interface::synchronizeSelection()
     }
 }
 
-void Interface::editSelected()
-{
-    clearFocus();
-
-    tools.category = ToolCategory::Atoms;
-    tools.selectEditAtom();
-
-    sidePanel.expand();
-
-    synchronizeSelection();
-}
-
 void Interface::deleteSelected()
 {
-    clearFocus();
-
     auto& scene = mainPanel.getScene();
 
     std::uint64_t id = scene.getSelectedId();
 
-    if (id)
-        scene.removeAtom(id);
+    if (!id)
+        return;
+
+    clearFocus();
+
+    scene.removeAtom(id);
 
     synchronizeSelection();
 }
-
 
 void Interface::activateControl(Control control)
 {
@@ -390,11 +396,16 @@ void Interface::activateControl(Control control)
             break;
 
         case Control::GridApply:
+
             applyGridSettings();
+
             break;
 
         case Control::AddAtomTool:
+
             clearFocus();
+
+            mainPanel.getScene().clearSelection();
 
             tools.selectAddAtom();
 
@@ -402,34 +413,10 @@ void Interface::activateControl(Control control)
 
             sidePanel.expand();
 
-            break;
-
-        case Control::SelectAtomTool:
-            clearFocus();
-
-            tools.selectAtom();
-
-            sidePanel.expand();
+            synchronizeSelection();
 
             break;
 
-        case Control::EditAtomTool:
-        case Control::SceneEdit:
-
-            editSelected();
-
-            break;
-
-        case Control::DeleteAtomTool:
-            clearFocus();
-
-            tools.selectDeleteAtom();
-
-            sidePanel.expand();
-
-            break;
-
-        case Control::AtomDelete:
         case Control::SceneDelete:
 
             deleteSelected();
@@ -457,13 +444,14 @@ void Interface::activateControl(Control control)
             break;
 
         case Control::SceneRow:
+
             clearFocus();
 
             mainPanel.getScene().selectAtom(
                 pressedInstance
             );
 
-            synchronizeSelection();
+            synchronizeSelection(true);
 
             break;
 
@@ -471,7 +459,6 @@ void Interface::activateControl(Control control)
             break;
     }
 }
-
 
 void Interface::applyGridSettings()
 {
@@ -506,6 +493,10 @@ void Interface::applyGridSettings()
 
 void Interface::applyAtomSettings()
 {
+    if (tools.selected != Tool::AddAtom &&
+        tools.selected != Tool::EditAtom)
+        return;
+
     int speciesId = 0;
 
     glm::dvec3 position(0.0);
@@ -522,16 +513,21 @@ void Interface::applyAtomSettings()
         return;
     }
 
+    bool editing = tools.selected == Tool::EditAtom;
+
     bool success = false;
 
-    if (tools.selected == Tool::AddAtom)
-    {
-        success = mainPanel.addAtom(speciesId, position);
-    }
-    else if (tools.selected == Tool::EditAtom)
+    if (editing)
     {
         success = mainPanel.updateAtom(
             atomSettings.getEditingId(),
+            speciesId,
+            position
+        );
+    }
+    else
+    {
+        success = mainPanel.addAtom(
             speciesId,
             position
         );
@@ -547,12 +543,21 @@ void Interface::applyAtomSettings()
         return;
     }
 
+    if (editing)
+    {
+        const auto* instance =
+            mainPanel.getScene().findAtom(
+                atomSettings.getEditingId()
+            );
+
+        if (instance)
+            atomSettings.beginEdit(*instance);
+    }
+
     synchronizeSelection();
 
     atomSettings.setStatus(
-        tools.selected == Tool::EditAtom
-            ? "Atom updated."
-            : "Atom added.",
+        editing ? "Atom updated." : "Atom added.",
         false
     );
 }
@@ -589,7 +594,6 @@ void Interface::resetMouseInteraction()
 {
     interaction = MouseInteraction::None;
 
-    selectionMoved = false;
     pressedInstance = 0;
 
     controls.pressed = Control::None;
@@ -691,18 +695,21 @@ void Interface::processInput(
         }
         else if (leftStarted && !middlePressed)
         {
-            pressX = mouseX;
-            pressY = mouseY;
-
-            selectionMoved = false;
-
             if (insideMain)
             {
                 clearFocus();
 
-                interaction = shiftPressed
-                    ? MouseInteraction::CameraPan
-                    : MouseInteraction::AtomSelection;
+                if (shiftPressed)
+                {
+                    interaction =
+                        MouseInteraction::CameraPan;
+                }
+                else
+                {
+                    mainPanel.getScene().clearSelection();
+
+                    synchronizeSelection();
+                }
             }
             else
             {
@@ -771,35 +778,6 @@ void Interface::processInput(
                     deltaY,
                     layout.main.height
                 );
-            }
-
-            break;
-        }
-
-        case MouseInteraction::AtomSelection:
-        {
-            double movement = std::hypot(
-                mouseX - pressX,
-                mouseY - pressY
-            );
-
-            if (movement > 4.0)
-                selectionMoved = true;
-
-            if (!leftPressed)
-            {
-                if (!selectionMoved && insideMain)
-                {
-                    mainPanel.selectAtomAt(
-                        layout.main,
-                        mouseX,
-                        mouseY
-                    );
-
-                    synchronizeSelection();
-                }
-
-                resetMouseInteraction();
             }
 
             break;

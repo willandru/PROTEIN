@@ -51,9 +51,6 @@ enum class Control
 
     AtomsTool,
     AddAtomTool,
-    SelectAtomTool,
-    EditAtomTool,
-    DeleteAtomTool,
 
     AtomPrevious,
     AtomNext,
@@ -65,10 +62,8 @@ enum class Control
 
     AtomAdd,
     AtomApply,
-    AtomDelete,
 
     SceneRow,
-    SceneEdit,
     SceneDelete
 };
 

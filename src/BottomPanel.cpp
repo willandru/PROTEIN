@@ -46,22 +46,12 @@ Rect BottomPanel::getToggleRect(const Rect& bounds) const
     };
 }
 
-Rect BottomPanel::getEditRect(const Rect& bounds) const
-{
-    return {
-        bounds.x + bounds.width - 164,
-        bounds.y + bounds.height - 29,
-        70,
-        24
-    };
-}
-
 Rect BottomPanel::getDeleteRect(const Rect& bounds) const
 {
     return {
-        bounds.x + bounds.width - 84,
+        bounds.x + bounds.width - 94,
         bounds.y + bounds.height - 29,
-        70,
+        80,
         24
     };
 }
@@ -124,13 +114,10 @@ Control BottomPanel::detectControl(
     if (collapsed)
         return Control::None;
 
-    if (scene.getSelectedAtom())
+    if (scene.getSelectedAtom() &&
+        getDeleteRect(bounds).contains(mouseX, mouseY))
     {
-        if (getEditRect(bounds).contains(mouseX, mouseY))
-            return Control::SceneEdit;
-
-        if (getDeleteRect(bounds).contains(mouseX, mouseY))
-            return Control::SceneDelete;
+        return Control::SceneDelete;
     }
 
     if (getRowInstance(bounds, scene, mouseX, mouseY))
@@ -250,33 +237,34 @@ void BottomPanel::render(
         20.0f
     );
 
-    auto button = [&](const Rect& rect, Control control,
-                      const std::string& label)
-    {
-        bool enabled = scene.getSelectedAtom() != nullptr;
+    const Rect deleteRect = getDeleteRect(bounds);
 
-        float brightness =
-            !enabled ? 0.14f :
-            controls.hovered == control ? 0.35f : 0.22f;
+    bool enabled = scene.getSelectedAtom() != nullptr;
 
-        Panel::renderRectangle(
-            rect, brightness, brightness, brightness
-        );
+    float brightness =
+        !enabled ? 0.14f :
+        controls.pressed == Control::SceneDelete ? 0.40f :
+        controls.hovered == Control::SceneDelete ? 0.35f :
+        0.22f;
 
-        draw(
-            label,
-            rect,
-            rect.centerX() - text.measure(label, 17.0f) * 0.5f,
-            rect.y + 5.0f,
-            17.0f,
-            enabled ? 0.9f : 0.4f,
-            enabled ? 0.9f : 0.4f,
-            enabled ? 0.9f : 0.4f
-        );
-    };
+    Panel::renderRectangle(
+        deleteRect,
+        brightness,
+        brightness,
+        brightness
+    );
 
-    button(getEditRect(bounds), Control::SceneEdit, "Edit");
-    button(getDeleteRect(bounds), Control::SceneDelete, "Delete");
+    draw(
+        "Delete",
+        deleteRect,
+        deleteRect.centerX() -
+            text.measure("Delete", 17.0f) * 0.5f,
+        deleteRect.y + 5.0f,
+        17.0f,
+        enabled ? 0.9f : 0.4f,
+        enabled ? 0.9f : 0.4f,
+        enabled ? 0.9f : 0.4f
+    );
 
     const std::array<std::string, 10> headers =
     {
@@ -384,7 +372,7 @@ void BottomPanel::render(
                 rect.y + 6.0f,
                 17.0f,
                 selected ? 1.0f : 0.85f,
-                selected ? 0.85f : 0.85f,
+                0.85f,
                 selected ? 0.40f : 0.85f
             );
         }

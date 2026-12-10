@@ -5,6 +5,7 @@
 #include <cmath>
 #include <sstream>
 #include <iomanip>
+#include <limits>
 
 AtomSettings::AtomSettings(
     const AtomicCatalog& catalog
@@ -21,7 +22,6 @@ void AtomSettings::beginAdd()
     coordinates = {"0.0", "0.0", "0.0"};
 
     clearFocus();
-
     status.clear();
 
     if (!catalog.isEmpty())
@@ -46,16 +46,15 @@ void AtomSettings::beginEdit(
     {
         std::ostringstream stream;
 
-        stream << std::setprecision(16)
-               << instance.position[i];
+        stream << std::setprecision(
+            std::numeric_limits<double>::max_digits10
+        ) << instance.position[i];
 
         coordinates[i] = stream.str();
     }
 
     synchronizeSpecies();
-
     clearFocus();
-
     status.clear();
 }
 
@@ -177,7 +176,6 @@ void AtomSettings::changeSpecies(int direction)
     );
 
     clearFocus();
-
     status.clear();
 }
 
@@ -190,14 +188,6 @@ Control AtomSettings::detectControl(
 {
     if (!bounds.contains(mouseX, mouseY))
         return Control::None;
-
-    if (tool == Tool::DeleteAtom)
-    {
-        if (getActionRect(bounds).contains(mouseX, mouseY))
-            return Control::AtomDelete;
-
-        return Control::None;
-    }
 
     if (tool != Tool::AddAtom && tool != Tool::EditAtom)
         return Control::None;
@@ -318,6 +308,8 @@ void AtomSettings::insertCharacter(unsigned int codepoint)
 
     replaceOnInput = false;
 
+    status.clear();
+
     if (activeField == 3)
         synchronizeSpecies();
 }
@@ -338,6 +330,8 @@ void AtomSettings::backspace()
     {
         value->pop_back();
     }
+
+    status.clear();
 
     if (activeField == 3)
         synchronizeSpecies();
@@ -411,6 +405,9 @@ void AtomSettings::render(
     int framebufferHeight
 ) const
 {
+    if (tool != Tool::AddAtom && tool != Tool::EditAtom)
+        return;
+
     int top = bounds.y + bounds.height;
 
     auto draw = [&](
@@ -503,73 +500,6 @@ void AtomSettings::render(
         );
     };
 
-    if (tool == Tool::SelectAtom ||
-        tool == Tool::DeleteAtom)
-    {
-        draw(
-            tool == Tool::SelectAtom
-                ? "SELECT ATOM"
-                : "DELETE ATOM",
-            bounds.x + 20.0f,
-            top - 58.0f,
-            25.0f
-        );
-
-        const auto* instance = scene.getSelectedAtom();
-
-        if (!instance)
-        {
-            draw(
-                "Select an atom in the scene or table.",
-                bounds.x + 20.0f,
-                top - 95.0f,
-                18.0f
-            );
-
-            return;
-        }
-
-        const auto* species =
-            catalog.findById(instance->species_id);
-
-        if (species)
-        {
-            draw(
-                species->common_name,
-                bounds.x + 20.0f,
-                top - 100.0f,
-                23.0f
-            );
-
-            draw(
-                "Instance ID: " +
-                    std::to_string(instance->instance_id),
-                bounds.x + 20.0f,
-                top - 130.0f,
-                18.0f
-            );
-
-            draw(
-                "Configuration: " +
-                    species->electron_configuration,
-                bounds.x + 20.0f,
-                top - 160.0f,
-                18.0f
-            );
-        }
-
-        if (tool == Tool::DeleteAtom)
-        {
-            button(
-                getActionRect(bounds),
-                Control::AtomDelete,
-                "Delete selected atom"
-            );
-        }
-
-        return;
-    }
-
     bool editing = tool == Tool::EditAtom;
 
     draw(
@@ -580,15 +510,21 @@ void AtomSettings::render(
     );
 
     if (editing && !scene.findAtom(editingId))
-    {
-        draw(
-            "Select an atom first.",
-            bounds.x + 20.0f,
-            top - 95.0f,
-            18.0f
-        );
-
         return;
+
+    if (editing)
+    {
+        const std::string label =
+            "ID: " + std::to_string(editingId);
+
+        draw(
+            label,
+            bounds.x + bounds.width -
+                text.measure(label, 18.0f) - 20.0f,
+            top - 58.0f,
+            18.0f,
+            0.95f, 0.80f, 0.35f
+        );
     }
 
     draw(

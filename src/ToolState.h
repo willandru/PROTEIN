@@ -12,9 +12,7 @@ enum class Tool
     None,
     Grid,
     AddAtom,
-    SelectAtom,
-    EditAtom,
-    DeleteAtom
+    EditAtom
 };
 
 struct ToolState
@@ -45,26 +43,24 @@ struct ToolState
 
     void selectGrid()
     {
+        category = ToolCategory::Space;
         selected = Tool::Grid;
     }
 
     void selectAddAtom()
     {
+        category = ToolCategory::Atoms;
         selected = Tool::AddAtom;
-    }
-
-    void selectAtom()
-    {
-        selected = Tool::SelectAtom;
     }
 
     void selectEditAtom()
     {
+        category = ToolCategory::Atoms;
         selected = Tool::EditAtom;
     }
 
-    void selectDeleteAtom()
+    void clearTool()
     {
-        selected = Tool::DeleteAtom;
+        selected = Tool::None;
     }
 };

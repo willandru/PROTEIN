@@ -48,9 +48,6 @@ Rect TopPanel::getToolRect(
     {
         if (control == Control::AtomsTool) index = 0;
         if (control == Control::AddAtomTool) index = 1;
-        if (control == Control::SelectAtomTool) index = 2;
-        if (control == Control::EditAtomTool) index = 3;
-        if (control == Control::DeleteAtomTool) index = 4;
     }
 
     if (index < 0)
@@ -87,10 +84,7 @@ Control TopPanel::detectControl(
         Control::SpaceTool,
         Control::GridTool,
         Control::AtomsTool,
-        Control::AddAtomTool,
-        Control::SelectAtomTool,
-        Control::EditAtomTool,
-        Control::DeleteAtomTool
+        Control::AddAtomTool
     };
 
     for (Control control : items)
@@ -223,27 +217,6 @@ void TopPanel::renderTool(
         rectangle(cx - 9, cy - 1, 19, 3);
         rectangle(cx - 1, cy - 9, 3, 19);
     }
-    else if (control == Control::SelectAtomTool)
-    {
-        rectangle(cx - 9, cy - 9, 2, 19);
-        rectangle(cx - 9, cy + 8, 19, 2);
-        rectangle(cx + 8, cy - 9, 2, 19);
-        rectangle(cx - 9, cy - 9, 19, 2);
-        rectangle(cx - 1, cy - 1, 3, 3);
-    }
-    else if (control == Control::EditAtomTool)
-    {
-        for (int i = -7; i <= 7; ++i)
-            rectangle(cx + i, cy + i, 3, 3);
-    }
-    else if (control == Control::DeleteAtomTool)
-    {
-        for (int i = -7; i <= 7; ++i)
-        {
-            rectangle(cx + i, cy + i, 2, 2);
-            rectangle(cx + i, cy - i, 2, 2);
-        }
-    }
 
     glScissor(
         panelBounds.x,
@@ -292,26 +265,26 @@ void TopPanel::render(
 
     const Item items[] =
     {
-        {Control::SpaceTool, "Space",
-            tools.category == ToolCategory::Space},
-
-        {Control::AtomsTool, "Atoms",
-            tools.category == ToolCategory::Atoms},
-
-        {Control::GridTool, "Grid",
-            tools.selected == Tool::Grid},
-
-        {Control::AddAtomTool, "Add",
-            tools.selected == Tool::AddAtom},
-
-        {Control::SelectAtomTool, "Select",
-            tools.selected == Tool::SelectAtom},
-
-        {Control::EditAtomTool, "Edit",
-            tools.selected == Tool::EditAtom},
-
-        {Control::DeleteAtomTool, "Delete",
-            tools.selected == Tool::DeleteAtom}
+        {
+            Control::SpaceTool,
+            "Space",
+            tools.category == ToolCategory::Space
+        },
+        {
+            Control::AtomsTool,
+            "Atoms",
+            tools.category == ToolCategory::Atoms
+        },
+        {
+            Control::GridTool,
+            "Grid",
+            tools.selected == Tool::Grid
+        },
+        {
+            Control::AddAtomTool,
+            "Add",
+            tools.selected == Tool::AddAtom
+        }
     };
 
     for (const auto& item : items)

@@ -57,7 +57,6 @@ private:
         None,
         ControlPress,
         PanelDrag,
-        AtomSelection,
         CameraRotation,
         CameraPan
     };
@@ -82,10 +81,6 @@ private:
 
     bool previousLeftPressed = false;
     bool previousMiddlePressed = false;
-    bool selectionMoved = false;
-
-    double pressX = 0.0;
-    double pressY = 0.0;
 
     double previousMouseX = 0.0;
     double previousMouseY = 0.0;
@@ -110,11 +105,11 @@ private:
 
     void applyAtomSettings();
 
-    void editSelected();
-
     void deleteSelected();
 
-    void synchronizeSelection();
+    void synchronizeSelection(
+        bool openEditor = false
+    );
 
     void clearFocus();
 

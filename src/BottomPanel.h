@@ -62,8 +62,6 @@ private:
 
     int getVisibleRows(const Rect& bounds) const;
 
-    Rect getEditRect(const Rect& bounds) const;
-
     Rect getDeleteRect(const Rect& bounds) const;
 
     Rect getRowRect(
