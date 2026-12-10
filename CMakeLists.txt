@@ -45,7 +45,12 @@ target_include_directories(PROTEIN PRIVATE
 
 target_compile_definitions(PROTEIN PRIVATE
     PROTEIN_FONT_PATH="${CMAKE_CURRENT_SOURCE_DIR}/assets/Agdasima/Agdasima-Regular.ttf"
+    PROTEIN_ATOMIC_DATA_PATH="${CMAKE_CURRENT_SOURCE_DIR}/py/data/atomic_species.csv"
 )
+
+if(MSVC)
+    target_compile_options(PROTEIN PRIVATE /utf-8)
+endif()
 
 target_link_libraries(PROTEIN PRIVATE
     glfw

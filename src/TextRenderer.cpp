@@ -5,7 +5,6 @@
 #include <ft2build.h>
 #include FT_FREETYPE_H
 
-#include <glm/glm.hpp>
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/type_ptr.hpp>
 
@@ -20,51 +19,44 @@ namespace
 
         uniform mat4 projection;
 
-        out vec2 textureCoordinates;
+        out vec2 texCoords;
 
         void main()
         {
             gl_Position =
-                projection *
-                vec4(vertex.xy, 0.0, 1.0);
+                projection * vec4(vertex.xy, 0.0, 1.0);
 
-            textureCoordinates = vertex.zw;
+            texCoords = vertex.zw;
         }
     )";
 
     const char* fragmentSource = R"(
         #version 330 core
 
-        in vec2 textureCoordinates;
+        in vec2 texCoords;
 
         uniform sampler2D glyphTexture;
         uniform vec3 textColor;
 
-        out vec4 color;
+        out vec4 fragmentColor;
 
         void main()
         {
             float alpha =
-                texture(
-                    glyphTexture,
-                    textureCoordinates
-                ).r;
+                texture(glyphTexture, texCoords).r;
 
-            color = vec4(textColor, alpha);
+            fragmentColor = vec4(textColor, alpha);
         }
     )";
 
     unsigned int compileShader(
         unsigned int type,
-        const char* source)
+        const char* source
+    )
     {
-        unsigned int shader =
-            glCreateShader(type);
+        unsigned int shader = glCreateShader(type);
 
-        glShaderSource(
-            shader, 1, &source, nullptr
-        );
-
+        glShaderSource(shader, 1, &source, nullptr);
         glCompileShader(shader);
 
         int success = 0;
@@ -77,7 +69,7 @@ namespace
 
         if (!success)
         {
-            char log[2048]{};
+            char log[2048];
 
             glGetShaderInfoLog(
                 shader,
@@ -102,26 +94,125 @@ TextRenderer::~TextRenderer()
     cleanup();
 }
 
+std::vector<std::uint32_t>
+TextRenderer::decodeUTF8(
+    const std::string& text
+)
+{
+    std::vector<std::uint32_t> result;
+
+    for (std::size_t i = 0; i < text.size();)
+    {
+        unsigned char first =
+            static_cast<unsigned char>(text[i]);
+
+        std::uint32_t codepoint = 0;
+
+        std::size_t length = 0;
+
+        if (first < 0x80)
+        {
+            codepoint = first;
+            length = 1;
+        }
+        else if ((first & 0xE0) == 0xC0)
+        {
+            codepoint = first & 0x1F;
+            length = 2;
+        }
+        else if ((first & 0xF0) == 0xE0)
+        {
+            codepoint = first & 0x0F;
+            length = 3;
+        }
+        else if ((first & 0xF8) == 0xF0)
+        {
+            codepoint = first & 0x07;
+            length = 4;
+        }
+        else
+        {
+            result.push_back('?');
+            ++i;
+            continue;
+        }
+
+        if (i + length > text.size())
+        {
+            result.push_back('?');
+            break;
+        }
+
+        bool valid = true;
+
+        for (std::size_t j = 1; j < length; ++j)
+        {
+            unsigned char next =
+                static_cast<unsigned char>(text[i + j]);
+
+            if ((next & 0xC0) != 0x80)
+            {
+                valid = false;
+                break;
+            }
+
+            codepoint =
+                (codepoint << 6) | (next & 0x3F);
+        }
+
+        if (!valid ||
+            (length == 2 && codepoint < 0x80) ||
+            (length == 3 && codepoint < 0x800) ||
+            (length == 4 && codepoint < 0x10000) ||
+            codepoint > 0x10FFFF ||
+            (codepoint >= 0xD800 && codepoint <= 0xDFFF))
+        {
+            result.push_back('?');
+            ++i;
+            continue;
+        }
+
+        result.push_back(codepoint);
+
+        i += length;
+    }
+
+    return result;
+}
+
+const TextRenderer::Glyph*
+TextRenderer::findGlyph(
+    std::uint32_t codepoint
+) const
+{
+    auto it = glyphs.find(codepoint);
+
+    if (it != glyphs.end())
+        return &it->second;
+
+    it = glyphs.find('?');
+
+    return it == glyphs.end()
+        ? nullptr
+        : &it->second;
+}
+
 bool TextRenderer::createProgram()
 {
-    const unsigned int vertex =
-        compileShader(
-            GL_VERTEX_SHADER,
-            vertexSource
-        );
+    unsigned int vertex =
+        compileShader(GL_VERTEX_SHADER, vertexSource);
 
-    if (!vertex)
-        return false;
+    unsigned int fragment =
+        compileShader(GL_FRAGMENT_SHADER, fragmentSource);
 
-    const unsigned int fragment =
-        compileShader(
-            GL_FRAGMENT_SHADER,
-            fragmentSource
-        );
-
-    if (!fragment)
+    if (!vertex || !fragment)
     {
-        glDeleteShader(vertex);
+        if (vertex)
+            glDeleteShader(vertex);
+
+        if (fragment)
+            glDeleteShader(fragment);
+
         return false;
     }
 
@@ -129,7 +220,6 @@ bool TextRenderer::createProgram()
 
     glAttachShader(program, vertex);
     glAttachShader(program, fragment);
-
     glLinkProgram(program);
 
     glDeleteShader(vertex);
@@ -145,7 +235,7 @@ bool TextRenderer::createProgram()
 
     if (!success)
     {
-        char log[2048]{};
+        char log[2048];
 
         glGetProgramInfoLog(
             program,
@@ -155,107 +245,99 @@ bool TextRenderer::createProgram()
         );
 
         std::cerr << log << '\n';
-
-        glDeleteProgram(program);
-
-        program = 0;
-
-        return false;
     }
 
-    return true;
+    return success != 0;
 }
 
 bool TextRenderer::initialize(
-    const std::string& fontPath)
+    const std::string& fontPath
+)
 {
-    if (program)
-        return true;
+    cleanup();
 
     if (!createProgram())
         return false;
 
-    FT_Library library = nullptr;
+    FT_Library library;
 
     if (FT_Init_FreeType(&library))
-    {
-        cleanup();
         return false;
-    }
 
-    FT_Face face = nullptr;
+    FT_Face face;
 
     if (FT_New_Face(
         library,
         fontPath.c_str(),
         0,
-        &face))
+        &face
+    ))
     {
-        std::cerr
-            << "Failed to load font: "
-            << fontPath << '\n';
-
         FT_Done_FreeType(library);
-
-        cleanup();
-
         return false;
     }
 
-    if (FT_Set_Pixel_Sizes(
-        face, 0, FONT_SIZE))
+    if (FT_Set_Pixel_Sizes(face, 0, FONT_SIZE))
     {
         FT_Done_Face(face);
         FT_Done_FreeType(library);
-
-        cleanup();
 
         return false;
     }
 
     glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
 
-    for (unsigned int c = 32; c < 127; ++c)
+    auto loadGlyph = [&](std::uint32_t codepoint)
     {
+        if (FT_Get_Char_Index(face, codepoint) == 0)
+            return;
+
         if (FT_Load_Char(
             face,
-            c,
-            FT_LOAD_RENDER))
-        {
-            continue;
-        }
+            codepoint,
+            FT_LOAD_RENDER
+        ))
+            return;
 
         Glyph glyph;
 
-        glyph.width =
-            face->glyph->bitmap.width;
+        glyph.width = face->glyph->bitmap.width;
+        glyph.height = face->glyph->bitmap.rows;
 
-        glyph.height =
-            face->glyph->bitmap.rows;
-
-        glyph.bearingX =
-            face->glyph->bitmap_left;
-
-        glyph.bearingY =
-            face->glyph->bitmap_top;
+        glyph.bearingX = face->glyph->bitmap_left;
+        glyph.bearingY = face->glyph->bitmap_top;
 
         glyph.advance =
             static_cast<unsigned int>(
                 face->glyph->advance.x
             );
 
-        if (glyph.width > 0 &&
-            glyph.height > 0)
+        if (glyph.width > 0 && glyph.height > 0)
         {
-            glGenTextures(
-                1,
-                &glyph.texture
-            );
+            glGenTextures(1, &glyph.texture);
 
             glBindTexture(
                 GL_TEXTURE_2D,
                 glyph.texture
             );
+
+            std::vector<unsigned char> pixels(
+                glyph.width * glyph.height
+            );
+
+            const auto& bitmap = face->glyph->bitmap;
+
+            for (int y = 0; y < glyph.height; ++y)
+            {
+                const unsigned char* row =
+                    bitmap.buffer + y * bitmap.pitch;
+
+                for (int x = 0; x < glyph.width; ++x)
+                {
+                    pixels[y * glyph.width + x] =
+                        row[x];
+                }
+            }
 
             glTexImage2D(
                 GL_TEXTURE_2D,
@@ -266,7 +348,7 @@ bool TextRenderer::initialize(
                 0,
                 GL_RED,
                 GL_UNSIGNED_BYTE,
-                face->glyph->bitmap.buffer
+                pixels.data()
             );
 
             glTexParameteri(
@@ -294,11 +376,16 @@ bool TextRenderer::initialize(
             );
         }
 
-        glyphs.emplace(
-            static_cast<char>(c),
-            glyph
-        );
-    }
+        glyphs.emplace(codepoint, glyph);
+    };
+
+    for (std::uint32_t c = 32; c <= 255; ++c)
+        loadGlyph(c);
+
+    for (std::uint32_t c = 0x2070; c <= 0x209F; ++c)
+        loadGlyph(c);
+
+    loadGlyph(0x2212);
 
     glBindTexture(GL_TEXTURE_2D, 0);
 
@@ -306,6 +393,9 @@ bool TextRenderer::initialize(
 
     FT_Done_Face(face);
     FT_Done_FreeType(library);
+
+    if (glyphs.empty())
+        return false;
 
     glGenVertexArrays(1, &vao);
     glGenBuffers(1, &vbo);
@@ -334,35 +424,23 @@ bool TextRenderer::initialize(
     glBindBuffer(GL_ARRAY_BUFFER, 0);
     glBindVertexArray(0);
 
-    if (glyphs.empty())
-    {
-        cleanup();
-        return false;
-    }
-
     return true;
 }
 
 float TextRenderer::measure(
     const std::string& text,
-    float size) const
+    float size
+) const
 {
-    const float scale =
-        size / FONT_SIZE;
-
+    float scale = size / FONT_SIZE;
     float width = 0.0f;
 
-    for (char c : text)
+    for (auto codepoint : decodeUTF8(text))
     {
-        const auto iterator =
-            glyphs.find(c);
+        const Glyph* glyph = findGlyph(codepoint);
 
-        if (iterator != glyphs.end())
-        {
-            width +=
-                (iterator->second.advance >> 6)
-                * scale;
-        }
+        if (glyph)
+            width += glyph->advance / 64.0f * scale;
     }
 
     return width;
@@ -377,28 +455,30 @@ void TextRenderer::render(
     int framebufferHeight,
     float r,
     float g,
-    float b) const
+    float b
+) const
 {
     if (!program ||
         framebufferWidth <= 0 ||
         framebufferHeight <= 0)
-    {
         return;
-    }
 
-    const float scale =
-        size / FONT_SIZE;
+    float scale = size / FONT_SIZE;
 
-    const glm::mat4 projection =
-        glm::ortho(
-            0.0f,
-            static_cast<float>(framebufferWidth),
-            0.0f,
-            static_cast<float>(framebufferHeight)
-        );
+    glm::mat4 projection = glm::ortho(
+        0.0f,
+        static_cast<float>(framebufferWidth),
+        0.0f,
+        static_cast<float>(framebufferHeight)
+    );
+
+    GLboolean depthEnabled =
+        glIsEnabled(GL_DEPTH_TEST);
+
+    GLboolean blendEnabled =
+        glIsEnabled(GL_BLEND);
 
     glDisable(GL_DEPTH_TEST);
-
     glEnable(GL_BLEND);
 
     glBlendFunc(
@@ -409,78 +489,60 @@ void TextRenderer::render(
     glUseProgram(program);
 
     glUniformMatrix4fv(
-        glGetUniformLocation(
-            program, "projection"
-        ),
+        glGetUniformLocation(program, "projection"),
         1,
         GL_FALSE,
         glm::value_ptr(projection)
     );
 
     glUniform3f(
-        glGetUniformLocation(
-            program, "textColor"
-        ),
+        glGetUniformLocation(program, "textColor"),
         r, g, b
     );
 
     glUniform1i(
-        glGetUniformLocation(
-            program, "glyphTexture"
-        ),
+        glGetUniformLocation(program, "glyphTexture"),
         0
     );
 
     glActiveTexture(GL_TEXTURE0);
-
     glBindVertexArray(vao);
 
-    for (char c : text)
+    for (auto codepoint : decodeUTF8(text))
     {
-        const auto iterator =
-            glyphs.find(c);
+        const Glyph* glyph = findGlyph(codepoint);
 
-        if (iterator == glyphs.end())
+        if (!glyph)
             continue;
 
-        const Glyph& glyph =
-            iterator->second;
+        float xpos =
+            x + glyph->bearingX * scale;
 
-        const float xpos =
-            x + glyph.bearingX * scale;
+        float ypos =
+            y - (glyph->height - glyph->bearingY) * scale;
 
-        const float ypos =
-            y - (glyph.height - glyph.bearingY)
-            * scale;
+        float width = glyph->width * scale;
+        float height = glyph->height * scale;
 
-        const float w =
-            glyph.width * scale;
-
-        const float h =
-            glyph.height * scale;
-
-        if (glyph.texture)
+        if (glyph->texture)
         {
-            const float vertices[6][4] =
+            float vertices[6][4] =
             {
-                {xpos,     ypos + h, 0.0f, 0.0f},
-                {xpos,     ypos,     0.0f, 1.0f},
-                {xpos + w, ypos,     1.0f, 1.0f},
+                {xpos, ypos + height, 0.0f, 0.0f},
+                {xpos, ypos, 0.0f, 1.0f},
+                {xpos + width, ypos, 1.0f, 1.0f},
 
-                {xpos,     ypos + h, 0.0f, 0.0f},
-                {xpos + w, ypos,     1.0f, 1.0f},
-                {xpos + w, ypos + h, 1.0f, 0.0f}
+                {xpos, ypos + height, 0.0f, 0.0f},
+                {xpos + width, ypos, 1.0f, 1.0f},
+                {xpos + width, ypos + height, 1.0f, 0.0f}
             };
 
             glBindTexture(
                 GL_TEXTURE_2D,
-                glyph.texture
+                glyph->texture
             );
 
-            glBindBuffer(
-                GL_ARRAY_BUFFER,
-                vbo
-            );
+            glBindBuffer(GL_ARRAY_BUFFER, vbo);
 
             glBufferSubData(
                 GL_ARRAY_BUFFER,
@@ -489,33 +551,29 @@ void TextRenderer::render(
                 vertices
             );
 
-            glDrawArrays(
-                GL_TRIANGLES,
-                0,
-                6
-            );
+            glDrawArrays(GL_TRIANGLES, 0, 6);
         }
 
-        x +=
-            (glyph.advance >> 6)
-            * scale;
+        x += glyph->advance / 64.0f * scale;
     }
 
     glBindBuffer(GL_ARRAY_BUFFER, 0);
     glBindVertexArray(0);
     glBindTexture(GL_TEXTURE_2D, 0);
-
     glUseProgram(0);
 
-    glDisable(GL_BLEND);
+    if (depthEnabled)
+        glEnable(GL_DEPTH_TEST);
+
+    if (!blendEnabled)
+        glDisable(GL_BLEND);
 }
 
 void TextRenderer::cleanup()
 {
     for (const auto& entry : glyphs)
     {
-        const unsigned int texture =
-            entry.second.texture;
+        unsigned int texture = entry.second.texture;
 
         if (texture)
             glDeleteTextures(1, &texture);

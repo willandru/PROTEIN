@@ -1,15 +1,15 @@
 #pragma once
 
 #include "Panel.h"
-
 #include "TopPanel.h"
 #include "BottomPanel.h"
 #include "SidePanel.h"
 #include "MainPanel.h"
-
 #include "ToolState.h"
 #include "GridSettings.h"
+#include "AtomSettings.h"
 #include "TextRenderer.h"
+#include "AtomicCatalog.h"
 
 struct GLFWwindow;
 struct GLFWcursor;
@@ -17,7 +17,10 @@ struct GLFWcursor;
 class Interface
 {
 public:
-    explicit Interface(GLFWwindow* window);
+    Interface(
+        GLFWwindow* window,
+        const AtomicCatalog& catalog
+    );
 
     ~Interface();
 
@@ -26,19 +29,16 @@ public:
 
     bool initialize();
 
-    bool isValidFramebuffer(
-        int width,
-        int height
-    ) const;
+    bool isValidFramebuffer(int width, int height) const;
 
     void processInput(
-        int width,
-        int height
+        int framebufferWidth,
+        int framebufferHeight
     );
 
     void render(
-        int width,
-        int height
+        int framebufferWidth,
+        int framebufferHeight
     ) const;
 
     void cancelInteraction();
@@ -52,7 +52,7 @@ private:
         Rect main;
     };
 
-    GLFWwindow* window;
+    GLFWwindow* window = nullptr;
 
     TopPanel topPanel;
     BottomPanel bottomPanel;
@@ -62,28 +62,29 @@ private:
     ToolState tools;
 
     GridSettings gridSettings;
-
+    AtomSettings atomSettings;
     TextRenderer textRenderer;
 
     ControlState controls;
 
     bool dragging = false;
-
     bool rotatingCamera = false;
-
+    bool mainPressed = false;
     bool previousMousePressed = false;
+
+    double pressX = 0.0;
+    double pressY = 0.0;
 
     double previousMouseX = 0.0;
     double previousMouseY = 0.0;
+
+    std::uint64_t pressedInstance = 0;
 
     GLFWcursor* defaultCursor = nullptr;
     GLFWcursor* handCursor = nullptr;
     GLFWcursor* textCursor = nullptr;
 
-    Layout calculateLayout(
-        int width,
-        int height
-    ) const;
+    Layout calculateLayout(int width, int height) const;
 
     Control detectControl(
         const Layout& layout,
@@ -91,11 +92,19 @@ private:
         double mouseY
     ) const;
 
-    void activateControl(
-        Control control
-    );
+    void activateControl(Control control);
 
     void applyGridSettings();
+
+    void applyAtomSettings();
+
+    void editSelected();
+
+    void deleteSelected();
+
+    void synchronizeSelection();
+
+    void clearFocus();
 
     bool getMousePosition(
         int framebufferWidth,
@@ -112,7 +121,7 @@ private:
 
     static void characterCallback(
         GLFWwindow* window,
-        unsigned int character
+        unsigned int codepoint
     );
 
     static void keyCallback(

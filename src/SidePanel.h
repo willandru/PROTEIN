@@ -3,6 +3,8 @@
 #include "Panel.h"
 #include "ToolState.h"
 #include "GridSettings.h"
+#include "AtomSettings.h"
+#include "AtomicScene.h"
 #include "TextRenderer.h"
 
 enum class SidePosition
@@ -15,10 +17,7 @@ class SidePanel
 {
 public:
     static constexpr int EXPANDED_WIDTH = 320;
-
-    static constexpr int HANDLE_WIDTH = 40;
-    static constexpr int HANDLE_HEIGHT = 24;
-    static constexpr int HANDLE_MARGIN = 5;
+    static constexpr int HEADER_HEIGHT = 32;
 
     int getWidth() const;
 
@@ -30,23 +29,19 @@ public:
 
     void expand();
 
-    void setPosition(
-        SidePosition newPosition
-    );
+    void setPosition(SidePosition value);
 
-    Rect getHandleRect(
-        const Rect& bounds
-    ) const;
+    Rect getHandleRect(const Rect& bounds) const;
 
-    Rect getToggleRect(
-        const Rect& bounds
-    ) const;
+    Rect getToggleRect(const Rect& bounds) const;
 
     void render(
         const Rect& bounds,
         const ControlState& controls,
         const ToolState& tools,
-        const GridSettings& settings,
+        const GridSettings& gridSettings,
+        const AtomSettings& atomSettings,
+        const AtomicScene& scene,
         const TextRenderer& text,
         int framebufferWidth,
         int framebufferHeight
@@ -55,12 +50,9 @@ public:
 private:
     bool collapsed = false;
 
-    SidePosition position =
-        SidePosition::Right;
+    SidePosition position = SidePosition::Right;
 
-    int getHeaderCenterY(
-        const Rect& bounds
-    ) const;
+    int getHeaderCenterY(const Rect& bounds) const;
 
     void renderDragHandle(
         const Rect& bounds,

@@ -50,7 +50,7 @@ public:
 private:
     std::array<std::string, 3> values
     {
-        "100", "100", "100"
+        "10", "10", "10"
     };
 
     int activeField = -1;

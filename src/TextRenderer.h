@@ -2,23 +2,19 @@
 
 #include <string>
 #include <unordered_map>
+#include <cstdint>
+#include <vector>
 
 class TextRenderer
 {
 public:
     TextRenderer() = default;
-
     ~TextRenderer();
 
     TextRenderer(const TextRenderer&) = delete;
+    TextRenderer& operator=(const TextRenderer&) = delete;
 
-    TextRenderer& operator=(
-        const TextRenderer&
-    ) = delete;
-
-    bool initialize(
-        const std::string& fontPath
-    );
+    bool initialize(const std::string& fontPath);
 
     void render(
         const std::string& text,
@@ -51,13 +47,21 @@ private:
         unsigned int advance = 0;
     };
 
-    std::unordered_map<char, Glyph> glyphs;
+    std::unordered_map<std::uint32_t, Glyph> glyphs;
 
     unsigned int program = 0;
     unsigned int vao = 0;
     unsigned int vbo = 0;
 
     static constexpr int FONT_SIZE = 48;
+
+    static std::vector<std::uint32_t> decodeUTF8(
+        const std::string& text
+    );
+
+    const Glyph* findGlyph(
+        std::uint32_t codepoint
+    ) const;
 
     bool createProgram();
 

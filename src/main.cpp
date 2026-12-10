@@ -1,44 +1,48 @@
 #include "Window.h"
 #include "Interface.h"
+#include "AtomicCatalog.h"
 
 int main()
 {
+    AtomicCatalog catalog;
+
+    if (!catalog.load(PROTEIN_ATOMIC_DATA_PATH))
+        return 1;
+
+    catalog.printSummary();
+
     Window window;
 
     if (!window.initialize())
-    {
         return 1;
-    }
 
     Interface interface(
-        window.getHandle()
+        window.getHandle(),
+        catalog
     );
 
     if (!interface.initialize())
-    {
         return 1;
-    }
 
     while (!window.shouldClose())
     {
         window.pollEvents();
 
         if (window.shouldClose())
-        {
             break;
-        }
 
-        int width = 0;
-        int height = 0;
+        int framebufferWidth = 0;
+        int framebufferHeight = 0;
 
         window.getFramebufferSize(
-            width,
-            height
+            framebufferWidth,
+            framebufferHeight
         );
 
         if (!interface.isValidFramebuffer(
-            width,
-            height))
+            framebufferWidth,
+            framebufferHeight
+        ))
         {
             interface.cancelInteraction();
 
@@ -48,13 +52,13 @@ int main()
         }
 
         interface.processInput(
-            width,
-            height
+            framebufferWidth,
+            framebufferHeight
         );
 
         interface.render(
-            width,
-            height
+            framebufferWidth,
+            framebufferHeight
         );
 
         window.swapBuffers();

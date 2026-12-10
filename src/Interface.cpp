@@ -3,25 +3,43 @@
 #include <glad/glad.h>
 #include <GLFW/glfw3.h>
 
+#include <cmath>
 #include <iostream>
 
-Interface::Interface(GLFWwindow* window)
-    : window(window)
+namespace
+{
+    bool isGridField(Control control)
+    {
+        return control == Control::GridX ||
+               control == Control::GridY ||
+               control == Control::GridZ;
+    }
+
+    bool isAtomField(Control control)
+    {
+        return control == Control::AtomSpecies ||
+               control == Control::AtomX ||
+               control == Control::AtomY ||
+               control == Control::AtomZ;
+    }
+}
+
+Interface::Interface(
+    GLFWwindow* window,
+    const AtomicCatalog& catalog
+)
+    : window(window),
+      mainPanel(catalog),
+      atomSettings(catalog)
 {
     defaultCursor =
-        glfwCreateStandardCursor(
-            GLFW_ARROW_CURSOR
-        );
+        glfwCreateStandardCursor(GLFW_ARROW_CURSOR);
 
     handCursor =
-        glfwCreateStandardCursor(
-            GLFW_HAND_CURSOR
-        );
+        glfwCreateStandardCursor(GLFW_HAND_CURSOR);
 
     textCursor =
-        glfwCreateStandardCursor(
-            GLFW_IBEAM_CURSOR
-        );
+        glfwCreateStandardCursor(GLFW_IBEAM_CURSOR);
 
     previousMousePressed =
         glfwGetMouseButton(
@@ -29,25 +47,11 @@ Interface::Interface(GLFWwindow* window)
             GLFW_MOUSE_BUTTON_LEFT
         ) == GLFW_PRESS;
 
-    glfwSetWindowUserPointer(
-        window,
-        this
-    );
+    glfwSetWindowUserPointer(window, this);
 
-    glfwSetScrollCallback(
-        window,
-        scrollCallback
-    );
-
-    glfwSetCharCallback(
-        window,
-        characterCallback
-    );
-
-    glfwSetKeyCallback(
-        window,
-        keyCallback
-    );
+    glfwSetScrollCallback(window, scrollCallback);
+    glfwSetCharCallback(window, characterCallback);
+    glfwSetKeyCallback(window, keyCallback);
 }
 
 Interface::~Interface()
@@ -57,216 +61,157 @@ Interface::~Interface()
     glfwSetKeyCallback(window, nullptr);
 
     glfwSetWindowUserPointer(window, nullptr);
-
     glfwSetCursor(window, nullptr);
 
-    if (defaultCursor)
-        glfwDestroyCursor(defaultCursor);
-
-    if (handCursor)
-        glfwDestroyCursor(handCursor);
-
-    if (textCursor)
-        glfwDestroyCursor(textCursor);
+    if (defaultCursor) glfwDestroyCursor(defaultCursor);
+    if (handCursor) glfwDestroyCursor(handCursor);
+    if (textCursor) glfwDestroyCursor(textCursor);
 }
 
 bool Interface::initialize()
 {
-    if (!textRenderer.initialize(
-        PROTEIN_FONT_PATH))
+    if (!textRenderer.initialize(PROTEIN_FONT_PATH))
     {
-        std::cerr
-            << "Text initialization failed.\n";
-
+        std::cerr << "Text initialization failed.\n";
         return false;
     }
 
     if (!mainPanel.initialize())
     {
-        std::cerr
-            << "Grid initialization failed.\n";
-
+        std::cerr << "Scene initialization failed.\n";
         return false;
     }
 
-    gridSettings.load(
-        mainPanel.getGridDimensions()
-    );
+    gridSettings.load(mainPanel.getGridDimensions());
 
     return true;
 }
 
 bool Interface::isValidFramebuffer(
     int width,
-    int height) const
+    int height
+) const
 {
-    constexpr int minimumWidth =
-        SidePanel::EXPANDED_WIDTH
-        + PANEL_GAP + 1;
-
-    constexpr int minimumHeight =
-        TopPanel::EXPANDED_HEIGHT
-        + BottomPanel::EXPANDED_HEIGHT
-        + 2 * PANEL_GAP
-        + SidePanel::HANDLE_HEIGHT
-        + SidePanel::HANDLE_MARGIN;
-
-    return width >= minimumWidth &&
-           height >= minimumHeight;
+    return width > SidePanel::EXPANDED_WIDTH + PANEL_GAP &&
+           height > TopPanel::EXPANDED_HEIGHT +
+                    BottomPanel::EXPANDED_HEIGHT +
+                    2 * PANEL_GAP;
 }
 
 Interface::Layout Interface::calculateLayout(
     int width,
-    int height) const
+    int height
+) const
 {
-    Layout layout{};
+    Layout layout;
 
-    const int topHeight =
-        topPanel.getHeight();
+    int topHeight = topPanel.getHeight();
+    int bottomHeight = bottomPanel.getHeight();
+    int sideWidth = sidePanel.getWidth();
 
-    const int bottomHeight =
-        bottomPanel.getHeight();
+    int middleY = bottomHeight + PANEL_GAP;
 
-    const int sideWidth =
-        sidePanel.getWidth();
-
-    const int centralY =
-        bottomHeight + PANEL_GAP;
-
-    const int centralHeight =
-        height - topHeight
-        - bottomHeight - 2 * PANEL_GAP;
-
-    const int centralWidth =
-        width - sideWidth - PANEL_GAP;
-
-    const bool sideOnLeft =
-        sidePanel.isOnLeft();
+    int middleHeight =
+        height - topHeight - bottomHeight - 2 * PANEL_GAP;
 
     layout.top =
     {
-        0,
-        height - topHeight,
-        width,
-        topHeight
+        0, height - topHeight,
+        width, topHeight
     };
 
     layout.bottom =
     {
-        0,
-        0,
-        width,
-        bottomHeight
+        0, 0,
+        width, bottomHeight
     };
 
-    layout.side =
+    if (sidePanel.isOnLeft())
     {
-        sideOnLeft ? 0 : width - sideWidth,
-        centralY,
-        sideWidth,
-        centralHeight
-    };
+        layout.side =
+        {
+            0, middleY,
+            sideWidth, middleHeight
+        };
 
-    layout.main =
+        layout.main =
+        {
+            sideWidth + PANEL_GAP,
+            middleY,
+            width - sideWidth - PANEL_GAP,
+            middleHeight
+        };
+    }
+    else
     {
-        sideOnLeft ? sideWidth + PANEL_GAP : 0,
-        centralY,
-        centralWidth,
-        centralHeight
-    };
+        layout.side =
+        {
+            width - sideWidth,
+            middleY,
+            sideWidth,
+            middleHeight
+        };
 
-    return layout;
-}
-
-bool Interface::getMousePosition(
-    int framebufferWidth,
-    int framebufferHeight,
-    double& mouseX,
-    double& mouseY) const
-{
-    int windowWidth = 0;
-    int windowHeight = 0;
-
-    glfwGetWindowSize(
-        window,
-        &windowWidth,
-        &windowHeight
-    );
-
-    if (windowWidth <= 0 ||
-        windowHeight <= 0 ||
-        framebufferWidth <= 0 ||
-        framebufferHeight <= 0)
-    {
-        return false;
+        layout.main =
+        {
+            0, middleY,
+            width - sideWidth - PANEL_GAP,
+            middleHeight
+        };
     }
 
-    glfwGetCursorPos(
-        window,
-        &mouseX,
-        &mouseY
-    );
-
-    mouseX *=
-        static_cast<double>(framebufferWidth)
-        / windowWidth;
-
-    mouseY *=
-        static_cast<double>(framebufferHeight)
-        / windowHeight;
-
-    mouseY = framebufferHeight - mouseY;
-
-    return true;
+    return layout;
 }
 
 Control Interface::detectControl(
     const Layout& layout,
     double mouseX,
-    double mouseY) const
+    double mouseY
+) const
 {
-    if (topPanel.getToggleRect(layout.top)
-        .contains(mouseX, mouseY))
+    if (layout.top.contains(mouseX, mouseY))
     {
-        return Control::TopToggle;
+        return topPanel.detectControl(
+            layout.top,
+            tools,
+            mouseX,
+            mouseY
+        );
     }
 
-    if (bottomPanel.getToggleRect(layout.bottom)
-        .contains(mouseX, mouseY))
+    if (layout.bottom.contains(mouseX, mouseY))
     {
-        return Control::BottomToggle;
+        return bottomPanel.detectControl(
+            layout.bottom,
+            mainPanel.getScene(),
+            mouseX,
+            mouseY
+        );
     }
 
     if (sidePanel.getToggleRect(layout.side)
         .contains(mouseX, mouseY))
-    {
         return Control::SideToggle;
-    }
 
     if (sidePanel.getHandleRect(layout.side)
         .contains(mouseX, mouseY))
-    {
         return Control::DragHandle;
-    }
-
-    if (topPanel.getSpaceRect(layout.top)
-        .contains(mouseX, mouseY))
-    {
-        return Control::SpaceTool;
-    }
-
-    if (topPanel.getGridRect(layout.top, tools)
-        .contains(mouseX, mouseY))
-    {
-        return Control::GridTool;
-    }
 
     if (!sidePanel.isCollapsed() &&
-        tools.selected == Tool::Grid &&
         layout.side.contains(mouseX, mouseY))
     {
-        return gridSettings.detectControl(
+        if (tools.selected == Tool::Grid)
+        {
+            return gridSettings.detectControl(
+                layout.side,
+                mouseX,
+                mouseY
+            );
+        }
+
+        return atomSettings.detectControl(
             layout.side,
+            tools.selected,
             mouseX,
             mouseY
         );
@@ -275,8 +220,66 @@ Control Interface::detectControl(
     return Control::None;
 }
 
-void Interface::activateControl(
-    Control control)
+void Interface::clearFocus()
+{
+    gridSettings.clearFocus();
+    atomSettings.clearFocus();
+}
+
+void Interface::synchronizeSelection()
+{
+    const auto* instance =
+        mainPanel.getScene().getSelectedAtom();
+
+    if (tools.selected == Tool::EditAtom)
+    {
+        if (instance)
+            atomSettings.beginEdit(*instance);
+        else
+            atomSettings.beginAdd();
+    }
+
+    int width = 0;
+    int height = 0;
+
+    glfwGetFramebufferSize(window, &width, &height);
+
+    if (isValidFramebuffer(width, height))
+    {
+        bottomPanel.revealSelected(
+            calculateLayout(width, height).bottom,
+            mainPanel.getScene()
+        );
+    }
+}
+
+void Interface::editSelected()
+{
+    clearFocus();
+
+    tools.category = ToolCategory::Atoms;
+    tools.selectEditAtom();
+
+    sidePanel.expand();
+
+    synchronizeSelection();
+}
+
+void Interface::deleteSelected()
+{
+    clearFocus();
+
+    auto& scene = mainPanel.getScene();
+
+    std::uint64_t id = scene.getSelectedId();
+
+    if (id)
+        scene.removeAtom(id);
+
+    synchronizeSelection();
+}
+
+void Interface::activateControl(Control control)
 {
     switch (control)
     {
@@ -286,36 +289,92 @@ void Interface::activateControl(
 
         case Control::BottomToggle:
             bottomPanel.toggle();
+            synchronizeSelection();
             break;
 
         case Control::SideToggle:
             sidePanel.toggle();
-            gridSettings.clearFocus();
+            clearFocus();
             break;
 
         case Control::SpaceTool:
+            clearFocus();
             tools.toggleSpace();
             break;
 
+        case Control::AtomsTool:
+            clearFocus();
+            tools.toggleAtoms();
+            break;
+
         case Control::GridTool:
+            clearFocus();
             tools.selectGrid();
-
             sidePanel.expand();
+            gridSettings.load(mainPanel.getGridDimensions());
+            break;
 
-            gridSettings.load(
-                mainPanel.getGridDimensions()
-            );
+        case Control::AddAtomTool:
+            clearFocus();
+            tools.selectAddAtom();
+            atomSettings.beginAdd();
+            sidePanel.expand();
+            break;
 
+        case Control::SelectAtomTool:
+            clearFocus();
+            tools.selectAtom();
+            sidePanel.expand();
+            break;
+
+        case Control::EditAtomTool:
+        case Control::SceneEdit:
+            editSelected();
+            break;
+
+        case Control::DeleteAtomTool:
+            clearFocus();
+            tools.selectDeleteAtom();
+            sidePanel.expand();
+            break;
+
+        case Control::AtomDelete:
+        case Control::SceneDelete:
+            deleteSelected();
             break;
 
         case Control::GridX:
         case Control::GridY:
         case Control::GridZ:
+            atomSettings.clearFocus();
             gridSettings.activate(control);
             break;
 
         case Control::GridApply:
             applyGridSettings();
+            break;
+
+        case Control::AtomPrevious:
+        case Control::AtomNext:
+        case Control::AtomSpecies:
+        case Control::AtomX:
+        case Control::AtomY:
+        case Control::AtomZ:
+            gridSettings.clearFocus();
+            atomSettings.activate(control);
+            break;
+
+        case Control::AtomAdd:
+        case Control::AtomApply:
+            applyAtomSettings();
+            break;
+
+        case Control::SceneRow:
+            clearFocus();
+
+            mainPanel.getScene().selectAtom(pressedInstance);
+
+            synchronizeSelection();
             break;
 
         default:
@@ -325,9 +384,9 @@ void Interface::activateControl(
 
 void Interface::applyGridSettings()
 {
-    gridSettings.clearFocus();
-
     GridDimensions dimensions;
+
+    gridSettings.clearFocus();
 
     if (!gridSettings.getDimensions(dimensions))
     {
@@ -342,7 +401,7 @@ void Interface::applyGridSettings()
     if (!mainPanel.setGridDimensions(dimensions))
     {
         gridSettings.setStatus(
-            "Grid update failed.",
+            "Grid update rejected.",
             true
         );
 
@@ -351,21 +410,101 @@ void Interface::applyGridSettings()
 
     gridSettings.load(dimensions);
 
-    gridSettings.setStatus(
-        "Grid updated.",
+    gridSettings.setStatus("Grid updated.", false);
+}
+
+void Interface::applyAtomSettings()
+{
+    int speciesId = 0;
+
+    glm::dvec3 position(0.0);
+
+    atomSettings.clearFocus();
+
+    if (!atomSettings.getAtom(speciesId, position))
+    {
+        atomSettings.setStatus(
+            "Invalid species or position.",
+            true
+        );
+
+        return;
+    }
+
+    bool success = false;
+
+    if (tools.selected == Tool::AddAtom)
+    {
+        success = mainPanel.addAtom(speciesId, position);
+    }
+    else if (tools.selected == Tool::EditAtom)
+    {
+        success = mainPanel.updateAtom(
+            atomSettings.getEditingId(),
+            speciesId,
+            position
+        );
+    }
+
+    if (!success)
+    {
+        atomSettings.setStatus(
+            "Invalid atom or position outside grid.",
+            true
+        );
+
+        return;
+    }
+
+    synchronizeSelection();
+
+    atomSettings.setStatus(
+        tools.selected == Tool::EditAtom
+            ? "Atom updated."
+            : "Atom added.",
         false
     );
+}
+
+bool Interface::getMousePosition(
+    int framebufferWidth,
+    int framebufferHeight,
+    double& mouseX,
+    double& mouseY
+) const
+{
+    int width = 0;
+    int height = 0;
+
+    glfwGetWindowSize(window, &width, &height);
+
+    if (width <= 0 || height <= 0)
+        return false;
+
+    double x = 0.0;
+    double y = 0.0;
+
+    glfwGetCursorPos(window, &x, &y);
+
+    mouseX = x * framebufferWidth / width;
+
+    mouseY = framebufferHeight -
+             y * framebufferHeight / height;
+
+    return true;
 }
 
 void Interface::cancelInteraction()
 {
     dragging = false;
     rotatingCamera = false;
+    mainPressed = false;
+    pressedInstance = 0;
 
     controls.hovered = Control::None;
     controls.pressed = Control::None;
 
-    gridSettings.clearFocus();
+    clearFocus();
 
     previousMousePressed =
         glfwGetMouseButton(
@@ -373,19 +512,15 @@ void Interface::cancelInteraction()
             GLFW_MOUSE_BUTTON_LEFT
         ) == GLFW_PRESS;
 
-    glfwSetCursor(
-        window,
-        defaultCursor
-    );
+    glfwSetCursor(window, defaultCursor);
 }
 
 void Interface::processInput(
-    int width,
-    int height)
+    int framebufferWidth,
+    int framebufferHeight
+)
 {
-    if (!glfwGetWindowAttrib(
-        window,
-        GLFW_FOCUSED))
+    if (!glfwGetWindowAttrib(window, GLFW_FOCUSED))
     {
         cancelInteraction();
         return;
@@ -395,122 +530,148 @@ void Interface::processInput(
     double mouseY = 0.0;
 
     if (!getMousePosition(
-        width,
-        height,
+        framebufferWidth,
+        framebufferHeight,
         mouseX,
-        mouseY))
-    {
-        cancelInteraction();
+        mouseY
+    ))
         return;
-    }
 
-    const bool mousePressed =
+    Layout layout = calculateLayout(
+        framebufferWidth,
+        framebufferHeight
+    );
+
+    bool mousePressed =
         glfwGetMouseButton(
             window,
             GLFW_MOUSE_BUTTON_LEFT
         ) == GLFW_PRESS;
 
-    const Layout layout =
-        calculateLayout(width, height);
+    controls.hovered = detectControl(
+        layout, mouseX, mouseY
+    );
 
-    controls.hovered =
-        detectControl(
-            layout,
-            mouseX,
-            mouseY
-        );
-
-    if (mousePressed &&
-        !previousMousePressed)
+    if (mousePressed && !previousMousePressed)
     {
-        controls.pressed =
-            controls.hovered;
+        controls.pressed = controls.hovered;
 
-        if (controls.pressed != Control::GridX &&
-            controls.pressed != Control::GridY &&
-            controls.pressed != Control::GridZ &&
-            controls.pressed != Control::GridApply)
+        pressX = mouseX;
+        pressY = mouseY;
+
+        if (!isGridField(controls.pressed) &&
+            !isAtomField(controls.pressed))
+            clearFocus();
+
+        if (controls.pressed == Control::SceneRow)
         {
-            gridSettings.clearFocus();
+            pressedInstance = bottomPanel.getRowInstance(
+                layout.bottom,
+                mainPanel.getScene(),
+                mouseX,
+                mouseY
+            );
         }
 
-        if (controls.pressed ==
-            Control::DragHandle)
+        if (controls.pressed == Control::DragHandle)
         {
             dragging = true;
         }
         else if (
             controls.pressed == Control::None &&
-            layout.main.contains(mouseX, mouseY))
+            layout.main.contains(mouseX, mouseY)
+        )
         {
-            rotatingCamera = true;
-
-            previousMouseX = mouseX;
-            previousMouseY = mouseY;
+            mainPressed = true;
         }
     }
 
-    if (dragging && mousePressed)
+    if (mousePressed && previousMousePressed)
     {
-        sidePanel.setPosition(
-            mouseX < width / 2.0
-            ? SidePosition::Left
-            : SidePosition::Right
-        );
-    }
-
-    if (rotatingCamera && mousePressed)
-    {
-        mainPanel.rotateCamera(
-            mouseX - previousMouseX,
-            mouseY - previousMouseY
-        );
-
-        previousMouseX = mouseX;
-        previousMouseY = mouseY;
-    }
-
-    if (!mousePressed &&
-        previousMousePressed)
-    {
-        if (!dragging &&
-            !rotatingCamera &&
-            controls.pressed == controls.hovered)
+        if (dragging)
         {
-            activateControl(
-                controls.pressed
+            sidePanel.setPosition(
+                mouseX < framebufferWidth * 0.5
+                    ? SidePosition::Left
+                    : SidePosition::Right
             );
+        }
+        else if (mainPressed)
+        {
+            double distance = std::hypot(
+                mouseX - pressX,
+                mouseY - pressY
+            );
+
+            if (distance > 4.0)
+                rotatingCamera = true;
+
+            if (rotatingCamera)
+            {
+                mainPanel.rotateCamera(
+                    mouseX - previousMouseX,
+                    previousMouseY - mouseY
+                );
+            }
+        }
+    }
+
+    if (!mousePressed && previousMousePressed)
+    {
+        if (mainPressed &&
+            !rotatingCamera &&
+            layout.main.contains(mouseX, mouseY))
+        {
+            mainPanel.selectAtomAt(
+                layout.main,
+                mouseX,
+                mouseY
+            );
+
+            synchronizeSelection();
+        }
+        else if (!dragging &&
+                 !rotatingCamera &&
+                 controls.pressed == controls.hovered)
+        {
+            if (controls.pressed != Control::SceneRow ||
+                pressedInstance == bottomPanel.getRowInstance(
+                    layout.bottom,
+                    mainPanel.getScene(),
+                    mouseX,
+                    mouseY
+                ))
+            {
+                activateControl(controls.pressed);
+            }
         }
 
         dragging = false;
         rotatingCamera = false;
+        mainPressed = false;
+        pressedInstance = 0;
 
         controls.pressed = Control::None;
     }
 
-    const Layout updatedLayout =
-        calculateLayout(width, height);
+    layout = calculateLayout(
+        framebufferWidth,
+        framebufferHeight
+    );
 
-    controls.hovered =
-        detectControl(
-            updatedLayout,
-            mouseX,
-            mouseY
-        );
+    controls.hovered = detectControl(
+        layout,
+        mouseX,
+        mouseY
+    );
 
-    const bool overTextField =
-        controls.hovered == Control::GridX ||
-        controls.hovered == Control::GridY ||
-        controls.hovered == Control::GridZ;
-
-    if (overTextField)
+    if (isGridField(controls.hovered) ||
+        isAtomField(controls.hovered))
     {
         glfwSetCursor(window, textCursor);
     }
-    else if (
-        dragging ||
-        rotatingCamera ||
-        controls.hovered != Control::None)
+    else if (dragging ||
+             controls.hovered != Control::None)
     {
         glfwSetCursor(window, handCursor);
     }
@@ -520,85 +681,74 @@ void Interface::processInput(
     }
 
     previousMousePressed = mousePressed;
+
+    previousMouseX = mouseX;
+    previousMouseY = mouseY;
 }
 
 void Interface::scrollCallback(
     GLFWwindow* window,
     double,
-    double yOffset)
+    double yOffset
+)
 {
-    auto* interface =
-        static_cast<Interface*>(
-            glfwGetWindowUserPointer(window)
-        );
+    auto* self = static_cast<Interface*>(
+        glfwGetWindowUserPointer(window)
+    );
 
-    if (!interface ||
+    if (!self ||
+        self->dragging ||
         !glfwGetWindowAttrib(window, GLFW_FOCUSED))
-    {
         return;
-    }
 
     int width = 0;
     int height = 0;
 
-    glfwGetFramebufferSize(
-        window,
-        &width,
-        &height
-    );
+    glfwGetFramebufferSize(window, &width, &height);
 
-    if (!interface->isValidFramebuffer(
-        width, height))
-    {
+    if (!self->isValidFramebuffer(width, height))
         return;
-    }
 
-    double mouseX = 0.0;
-    double mouseY = 0.0;
+    double x = 0.0;
+    double y = 0.0;
 
-    if (!interface->getMousePosition(
-        width,
-        height,
-        mouseX,
-        mouseY))
-    {
+    if (!self->getMousePosition(width, height, x, y))
         return;
-    }
 
-    const Layout layout =
-        interface->calculateLayout(
-            width,
-            height
-        );
+    Layout layout = self->calculateLayout(width, height);
 
-    if (layout.main.contains(mouseX, mouseY) &&
-        !interface->dragging)
+    if (layout.main.contains(x, y))
     {
-        interface->mainPanel.zoomCamera(
-            yOffset
+        self->mainPanel.zoomCamera(yOffset);
+    }
+    else if (layout.bottom.contains(x, y))
+    {
+        self->bottomPanel.scroll(
+            yOffset,
+            layout.bottom,
+            self->mainPanel.getScene()
         );
     }
 }
 
 void Interface::characterCallback(
     GLFWwindow* window,
-    unsigned int character)
+    unsigned int codepoint
+)
 {
-    auto* interface =
-        static_cast<Interface*>(
-            glfwGetWindowUserPointer(window)
-        );
+    auto* self = static_cast<Interface*>(
+        glfwGetWindowUserPointer(window)
+    );
 
-    if (!interface)
+    if (!self || self->sidePanel.isCollapsed())
         return;
 
-    if (interface->tools.selected == Tool::Grid &&
-        !interface->sidePanel.isCollapsed())
-    {
-        interface->gridSettings.insertCharacter(
-            character
-        );
-    }
+    if (self->tools.selected == Tool::Grid)
+        self->gridSettings.insertCharacter(codepoint);
+
+    if (self->tools.selected == Tool::AddAtom ||
+        self->tools.selected == Tool::EditAtom)
+        self->atomSettings.insertCharacter(codepoint);
 }
 
 void Interface::keyCallback(
@@ -606,80 +756,78 @@ void Interface::keyCallback(
     int key,
     int,
     int action,
-    int)
+    int
+)
 {
-    auto* interface =
-        static_cast<Interface*>(
-            glfwGetWindowUserPointer(window)
-        );
-
-    if (!interface)
+    if (action != GLFW_PRESS && action != GLFW_REPEAT)
         return;
 
-    if (action != GLFW_PRESS &&
-        action != GLFW_REPEAT)
+    auto* self = static_cast<Interface*>(
+        glfwGetWindowUserPointer(window)
+    );
+
+    if (!self)
+        return;
+
+    if (key == GLFW_KEY_ESCAPE)
     {
+        glfwSetWindowShouldClose(window, GLFW_TRUE);
         return;
     }
 
-    if (key == GLFW_KEY_ESCAPE &&
-        action == GLFW_PRESS)
-    {
-        glfwSetWindowShouldClose(
-            window,
-            GLFW_TRUE
-        );
-
-        return;
-    }
-
-    if (interface->gridSettings.hasFocus())
+    if (self->gridSettings.hasFocus())
     {
         if (key == GLFW_KEY_BACKSPACE)
-        {
-            interface->gridSettings.backspace();
-        }
+            self->gridSettings.backspace();
 
-        if ((key == GLFW_KEY_ENTER ||
-             key == GLFW_KEY_KP_ENTER) &&
-            action == GLFW_PRESS)
-        {
-            interface->applyGridSettings();
-        }
+        if (action == GLFW_PRESS &&
+            (key == GLFW_KEY_ENTER || key == GLFW_KEY_KP_ENTER))
+            self->applyGridSettings();
 
         return;
     }
 
-    if (key == GLFW_KEY_R &&
-        action == GLFW_PRESS)
+    if (self->atomSettings.hasFocus())
     {
-        interface->mainPanel.resetCamera();
+        if (key == GLFW_KEY_BACKSPACE)
+            self->atomSettings.backspace();
+
+        if (action == GLFW_PRESS &&
+            (key == GLFW_KEY_ENTER || key == GLFW_KEY_KP_ENTER))
+            self->applyAtomSettings();
+
+        return;
     }
+
+    if (action != GLFW_PRESS)
+        return;
+
+    if (key == GLFW_KEY_R)
+        self->mainPanel.resetCamera();
+
+    if (key == GLFW_KEY_DELETE)
+        self->deleteSelected();
 }
 
 void Interface::render(
-    int width,
-    int height) const
+    int framebufferWidth,
+    int framebufferHeight
+) const
 {
-    const Layout layout =
-        calculateLayout(width, height);
+    Layout layout = calculateLayout(
+        framebufferWidth,
+        framebufferHeight
+    );
 
     glViewport(
-        0,
-        0,
-        width,
-        height
+        0, 0,
+        framebufferWidth,
+        framebufferHeight
     );
 
     glDisable(GL_SCISSOR_TEST);
-    glDisable(GL_DEPTH_TEST);
 
-    glClearColor(
-        0.25f,
-        0.25f,
-        0.25f,
-        1.0f
-    );
+    glClearColor(0.25f, 0.25f, 0.25f, 1.0f);
 
     glClear(GL_COLOR_BUFFER_BIT);
 
@@ -690,13 +838,17 @@ void Interface::render(
         controls,
         tools,
         textRenderer,
-        width,
-        height
+        framebufferWidth,
+        framebufferHeight
     );
 
     bottomPanel.render(
         layout.bottom,
-        controls
+        controls,
+        mainPanel.getScene(),
+        textRenderer,
+        framebufferWidth,
+        framebufferHeight
     );
 
     sidePanel.render(
@@ -704,14 +856,14 @@ void Interface::render(
         controls,
         tools,
         gridSettings,
+        atomSettings,
+        mainPanel.getScene(),
         textRenderer,
-        width,
-        height
+        framebufferWidth,
+        framebufferHeight
     );
 
-    mainPanel.render(
-        layout.main
-    );
+    mainPanel.render(layout.main);
 
     glDisable(GL_SCISSOR_TEST);
 }

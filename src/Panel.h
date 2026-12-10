@@ -1,10 +1,9 @@
 #pragma once
 
-inline constexpr int PANEL_GAP = 1;
-inline constexpr int COLLAPSED_SIZE = 28;
-
-inline constexpr int BUTTON_SIZE = 24;
-inline constexpr int BUTTON_MARGIN = 2;
+constexpr int PANEL_GAP = 1;
+constexpr int COLLAPSED_SIZE = 28;
+constexpr int BUTTON_SIZE = 24;
+constexpr int BUTTON_MARGIN = 2;
 
 enum class Direction
 {
@@ -17,16 +16,41 @@ enum class Direction
 enum class Control
 {
     None,
+
     TopToggle,
     BottomToggle,
     SideToggle,
     DragHandle,
+
     SpaceTool,
     GridTool,
+
     GridX,
     GridY,
     GridZ,
-    GridApply
+    GridApply,
+
+    AtomsTool,
+    AddAtomTool,
+    SelectAtomTool,
+    EditAtomTool,
+    DeleteAtomTool,
+
+    AtomPrevious,
+    AtomNext,
+    AtomSpecies,
+
+    AtomX,
+    AtomY,
+    AtomZ,
+
+    AtomAdd,
+    AtomApply,
+    AtomDelete,
+
+    SceneRow,
+    SceneEdit,
+    SceneDelete
 };
 
 struct Rect
@@ -40,8 +64,8 @@ struct Rect
     int centerY() const;
 
     bool contains(
-        double px,
-        double py
+        double mouseX,
+        double mouseY
     ) const;
 };
 

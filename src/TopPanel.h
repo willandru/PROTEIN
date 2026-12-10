@@ -8,7 +8,6 @@ class TopPanel
 {
 public:
     static constexpr int EXPANDED_HEIGHT = 60;
-
     static constexpr int TOOL_SIZE = 48;
     static constexpr int TOOL_MARGIN = 6;
 
@@ -16,17 +15,19 @@ public:
 
     void toggle();
 
-    Rect getToggleRect(
-        const Rect& bounds
-    ) const;
+    Rect getToggleRect(const Rect& bounds) const;
 
-    Rect getSpaceRect(
-        const Rect& bounds
-    ) const;
-
-    Rect getGridRect(
+    Rect getToolRect(
         const Rect& bounds,
-        const ToolState& tools
+        const ToolState& tools,
+        Control control
+    ) const;
+
+    Control detectControl(
+        const Rect& bounds,
+        const ToolState& tools,
+        double mouseX,
+        double mouseY
     ) const;
 
     void render(

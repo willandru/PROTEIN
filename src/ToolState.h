@@ -3,13 +3,18 @@
 enum class ToolCategory
 {
     None,
-    Space
+    Space,
+    Atoms
 };
 
 enum class Tool
 {
     None,
-    Grid
+    Grid,
+    AddAtom,
+    SelectAtom,
+    EditAtom,
+    DeleteAtom
 };
 
 struct ToolState
@@ -18,16 +23,48 @@ struct ToolState
 
     Tool selected = Tool::None;
 
-    void toggleSpace()
+    void toggleCategory(ToolCategory value)
     {
         category =
-            category == ToolCategory::Space
+            category == value
             ? ToolCategory::None
-            : ToolCategory::Space;
+            : value;
+
+        selected = Tool::None;
+    }
+
+    void toggleSpace()
+    {
+        toggleCategory(ToolCategory::Space);
+    }
+
+    void toggleAtoms()
+    {
+        toggleCategory(ToolCategory::Atoms);
     }
 
     void selectGrid()
     {
         selected = Tool::Grid;
+    }
+
+    void selectAddAtom()
+    {
+        selected = Tool::AddAtom;
+    }
+
+    void selectAtom()
+    {
+        selected = Tool::SelectAtom;
+    }
+
+    void selectEditAtom()
+    {
+        selected = Tool::EditAtom;
+    }
+
+    void selectDeleteAtom()
+    {
+        selected = Tool::DeleteAtom;
     }
 };
