@@ -5,9 +5,17 @@
 
 struct GridDimensions
 {
-    int x = 100;
-    int y = 100;
-    int z = 100;
+    int x = 10;
+    int y = 10;
+    int z = 10;
+};
+
+struct GridVisibility
+{
+    bool showAxes = true;
+    bool showCenter = true;
+    bool showGrid = true;
+    bool showPoints = true;
 };
 
 struct GridVertex
@@ -36,8 +44,7 @@ public:
     static constexpr int MIN_DIMENSION = 2;
     static constexpr int MAX_DIMENSION = 200;
 
-    static constexpr std::size_t MAX_POINTS =
-        2000000;
+    static constexpr std::size_t MAX_POINTS = 2000000;
 
     GridDimensions getDimensions() const;
 
@@ -51,11 +58,11 @@ public:
         const GridDimensions& dimensions
     );
 
-    std::vector<GridVertex>
-        generatePoints() const;
+    std::vector<GridVertex> generatePoints() const;
 
-    std::vector<GridLineVertex>
-        generateLines() const;
+    std::vector<GridLineVertex> generateLines() const;
+
+    std::vector<GridLineVertex> generateAxes() const;
 
 private:
     GridDimensions dimensions;

@@ -18,13 +18,27 @@ public:
 
     void rotateCamera(double deltaX, double deltaY);
 
+    void panCamera(
+        double deltaX,
+        double deltaY,
+        int viewportHeight
+    );
+
     void zoomCamera(double offset);
 
     void resetCamera();
 
     GridDimensions getGridDimensions() const;
 
-    bool setGridDimensions(const GridDimensions& dimensions);
+    bool setGridDimensions(
+        const GridDimensions& dimensions
+    );
+
+    GridVisibility getGridVisibility() const;
+
+    void setGridVisibility(
+        const GridVisibility& visibility
+    );
 
     bool addAtom(
         int speciesId,
@@ -51,11 +65,15 @@ public:
 
 private:
     Camera camera;
+
     Grid grid;
     GridRenderer gridRenderer;
+    GridVisibility gridVisibility;
 
     AtomicScene atomicScene;
     AtomRenderer atomRenderer;
 
-    bool isInsideGrid(const glm::dvec3& position) const;
+    bool isInsideGrid(
+        const glm::dvec3& position
+    ) const;
 };

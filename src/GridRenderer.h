@@ -22,23 +22,24 @@ public:
     bool rebuild(const Grid& grid);
 
     void render(
-        const glm::mat4& viewProjection
+        const glm::mat4& viewProjection,
+        const GridVisibility& visibility
     ) const;
 
 private:
+    struct Mesh
+    {
+        unsigned int vao = 0;
+        unsigned int vbo = 0;
+        int count = 0;
+    };
+
     unsigned int program = 0;
 
-    unsigned int pointsVAO = 0;
-    unsigned int pointsVBO = 0;
-
-    unsigned int linesVAO = 0;
-    unsigned int linesVBO = 0;
-
-    unsigned int originVAO = 0;
-    unsigned int originVBO = 0;
-
-    int pointCount = 0;
-    int lineVertexCount = 0;
+    Mesh points;
+    Mesh lines;
+    Mesh axes;
+    Mesh origin;
 
     int matrixLocation = -1;
     int colorLocation = -1;
@@ -51,6 +52,28 @@ private:
     );
 
     bool createProgram();
+
+    static bool createPointMesh(
+        Mesh& mesh,
+        const std::vector<GridVertex>& vertices
+    );
+
+    static bool createLineMesh(
+        Mesh& mesh,
+        const std::vector<GridLineVertex>& vertices
+    );
+
+    static void destroyMesh(Mesh& mesh);
+
+    void drawPoints(
+        const Mesh& mesh,
+        float size,
+        float r,
+        float g,
+        float b
+    ) const;
+
+    void drawLines(const Mesh& mesh) const;
 
     void cleanup();
 };

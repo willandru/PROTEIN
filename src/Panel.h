@@ -28,6 +28,25 @@ enum class Control
     GridX,
     GridY,
     GridZ,
+
+    GridXDecrease,
+    GridXIncrease,
+    GridYDecrease,
+    GridYIncrease,
+    GridZDecrease,
+    GridZIncrease,
+
+    GridShowAxes,
+    GridShowCenter,
+    GridShowGrid,
+    GridShowPoints,
+
+    GridPreset10,
+    GridPreset20,
+    GridPreset50,
+    GridPreset100,
+
+    GridReset,
     GridApply,
 
     AtomsTool,
@@ -101,5 +120,12 @@ namespace Panel
         Control control,
         Direction direction,
         const ControlState& state
+    );
+
+    void renderSwitch(
+        const Rect& bounds,
+        Control control,
+        const ControlState& state,
+        bool enabled
     );
 }

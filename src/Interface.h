@@ -52,6 +52,16 @@ private:
         Rect main;
     };
 
+    enum class MouseInteraction
+    {
+        None,
+        ControlPress,
+        PanelDrag,
+        AtomSelection,
+        CameraRotation,
+        CameraPan
+    };
+
     GLFWwindow* window = nullptr;
 
     TopPanel topPanel;
@@ -67,10 +77,12 @@ private:
 
     ControlState controls;
 
-    bool dragging = false;
-    bool rotatingCamera = false;
-    bool mainPressed = false;
-    bool previousMousePressed = false;
+    MouseInteraction interaction =
+        MouseInteraction::None;
+
+    bool previousLeftPressed = false;
+    bool previousMiddlePressed = false;
+    bool selectionMoved = false;
 
     double pressX = 0.0;
     double pressY = 0.0;
@@ -105,6 +117,8 @@ private:
     void synchronizeSelection();
 
     void clearFocus();
+
+    void resetMouseInteraction();
 
     bool getMousePosition(
         int framebufferWidth,

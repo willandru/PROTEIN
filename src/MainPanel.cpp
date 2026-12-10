@@ -30,32 +30,48 @@ void MainPanel::render(const Rect& bounds) const
     glGetIntegerv(GL_VIEWPORT, previousViewport);
 
     glViewport(
-        bounds.x, bounds.y,
-        bounds.width, bounds.height
+        bounds.x,
+        bounds.y,
+        bounds.width,
+        bounds.height
     );
 
     glScissor(
-        bounds.x, bounds.y,
-        bounds.width, bounds.height
+        bounds.x,
+        bounds.y,
+        bounds.width,
+        bounds.height
     );
 
     glDepthMask(GL_TRUE);
 
-    glClearColor(0.075f, 0.075f, 0.075f, 1.0f);
+    glClearColor(
+        0.075f,
+        0.075f,
+        0.075f,
+        1.0f
+    );
 
-    glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+    glClear(
+        GL_COLOR_BUFFER_BIT |
+        GL_DEPTH_BUFFER_BIT
+    );
 
     glEnable(GL_DEPTH_TEST);
     glDepthFunc(GL_LEQUAL);
 
     float aspect =
-        static_cast<float>(bounds.width) / bounds.height;
+        static_cast<float>(bounds.width) /
+        bounds.height;
 
     glm::mat4 viewProjection =
         camera.getProjectionMatrix(aspect) *
         camera.getViewMatrix();
 
-    gridRenderer.render(viewProjection);
+    gridRenderer.render(
+        viewProjection,
+        gridVisibility
+    );
 
     glEnable(GL_DEPTH_TEST);
 
@@ -76,9 +92,25 @@ void MainPanel::render(const Rect& bounds) const
     );
 }
 
-void MainPanel::rotateCamera(double deltaX, double deltaY)
+void MainPanel::rotateCamera(
+    double deltaX,
+    double deltaY
+)
 {
     camera.rotate(deltaX, deltaY);
+}
+
+void MainPanel::panCamera(
+    double deltaX,
+    double deltaY,
+    int viewportHeight
+)
+{
+    camera.pan(
+        deltaX,
+        deltaY,
+        viewportHeight
+    );
 }
 
 void MainPanel::zoomCamera(double offset)
@@ -94,6 +126,18 @@ void MainPanel::resetCamera()
 GridDimensions MainPanel::getGridDimensions() const
 {
     return grid.getDimensions();
+}
+
+GridVisibility MainPanel::getGridVisibility() const
+{
+    return gridVisibility;
+}
+
+void MainPanel::setGridVisibility(
+    const GridVisibility& visibility
+)
+{
+    gridVisibility = visibility;
 }
 
 bool MainPanel::setGridDimensions(
@@ -148,7 +192,10 @@ bool MainPanel::addAtom(
 )
 {
     return isInsideGrid(position) &&
-           atomicScene.addAtom(speciesId, position);
+           atomicScene.addAtom(
+               speciesId,
+               position
+           );
 }
 
 bool MainPanel::updateAtom(
@@ -175,25 +222,33 @@ bool MainPanel::selectAtomAt(
         return false;
 
     float aspect =
-        static_cast<float>(bounds.width) / bounds.height;
+        static_cast<float>(bounds.width) /
+        bounds.height;
 
-    glm::mat4 projection = camera.getProjectionMatrix(aspect);
+    glm::mat4 projection =
+        camera.getProjectionMatrix(aspect);
 
     glm::mat4 viewProjection =
         projection * camera.getViewMatrix();
 
-    glm::mat4 inverse = glm::inverse(viewProjection);
+    glm::mat4 inverse =
+        glm::inverse(viewProjection);
 
     float x = static_cast<float>(
-        2.0 * (mouseX - bounds.x) / bounds.width - 1.0
+        2.0 * (mouseX - bounds.x) /
+        bounds.width - 1.0
     );
 
     float y = static_cast<float>(
-        2.0 * (mouseY - bounds.y) / bounds.height - 1.0
+        2.0 * (mouseY - bounds.y) /
+        bounds.height - 1.0
     );
 
-    glm::vec4 nearPoint = inverse * glm::vec4(x, y, -1, 1);
-    glm::vec4 farPoint = inverse * glm::vec4(x, y, 1, 1);
+    glm::vec4 nearPoint =
+        inverse * glm::vec4(x, y, -1, 1);
+
+    glm::vec4 farPoint =
+        inverse * glm::vec4(x, y, 1, 1);
 
     nearPoint /= nearPoint.w;
     farPoint /= farPoint.w;
@@ -204,7 +259,8 @@ bool MainPanel::selectAtomAt(
         glm::vec3(farPoint - nearPoint)
     );
 
-    float nearest = std::numeric_limits<float>::max();
+    float nearest =
+        std::numeric_limits<float>::max();
 
     std::uint64_t selected = 0;
 
@@ -213,14 +269,18 @@ bool MainPanel::selectAtomAt(
         glm::vec3 center(instance.position);
 
         glm::vec4 clip =
-            viewProjection * glm::vec4(center, 1.0f);
+            viewProjection *
+            glm::vec4(center, 1.0f);
 
         if (clip.w <= 0.0f)
             continue;
 
         float minimumRadius =
             12.0f * clip.w /
-            (bounds.height * std::abs(projection[1][1]));
+            (
+                bounds.height *
+                std::abs(projection[1][1])
+            );
 
         float radius = std::max(
             atomRenderer.getRadius(instance.species_id),
@@ -231,7 +291,8 @@ bool MainPanel::selectAtomAt(
 
         float b = glm::dot(oc, direction);
 
-        float c = glm::dot(oc, oc) - radius * radius;
+        float c =
+            glm::dot(oc, oc) - radius * radius;
 
         float discriminant = b * b - c;
 
@@ -245,9 +306,11 @@ bool MainPanel::selectAtomAt(
         if (distance < 0.0f)
             distance = -b + root;
 
-        if (distance >= 0.0f && distance < nearest)
+        if (distance >= 0.0f &&
+            distance < nearest)
         {
             nearest = distance;
+
             selected = instance.instance_id;
         }
     }

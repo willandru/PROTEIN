@@ -22,6 +22,18 @@ namespace
                control == Control::AtomY ||
                control == Control::AtomZ;
     }
+
+    bool isShiftPressed(GLFWwindow* window)
+    {
+        return glfwGetKey(
+                   window,
+                   GLFW_KEY_LEFT_SHIFT
+               ) == GLFW_PRESS ||
+               glfwGetKey(
+                   window,
+                   GLFW_KEY_RIGHT_SHIFT
+               ) == GLFW_PRESS;
+    }
 }
 
 Interface::Interface(
@@ -41,10 +53,16 @@ Interface::Interface(
     textCursor =
         glfwCreateStandardCursor(GLFW_IBEAM_CURSOR);
 
-    previousMousePressed =
+    previousLeftPressed =
         glfwGetMouseButton(
             window,
             GLFW_MOUSE_BUTTON_LEFT
+        ) == GLFW_PRESS;
+
+    previousMiddlePressed =
+        glfwGetMouseButton(
+            window,
+            GLFW_MOUSE_BUTTON_MIDDLE
         ) == GLFW_PRESS;
 
     glfwSetWindowUserPointer(window, this);
@@ -68,21 +86,30 @@ Interface::~Interface()
     if (textCursor) glfwDestroyCursor(textCursor);
 }
 
+
 bool Interface::initialize()
 {
     if (!textRenderer.initialize(PROTEIN_FONT_PATH))
     {
         std::cerr << "Text initialization failed.\n";
+
         return false;
     }
 
     if (!mainPanel.initialize())
     {
         std::cerr << "Scene initialization failed.\n";
+
         return false;
     }
 
-    gridSettings.load(mainPanel.getGridDimensions());
+    gridSettings.load(
+        mainPanel.getGridDimensions()
+    );
+
+    gridSettings.loadVisibility(
+        mainPanel.getGridVisibility()
+    );
 
     return true;
 }
@@ -148,8 +175,7 @@ Interface::Layout Interface::calculateLayout(
         {
             width - sideWidth,
             middleY,
-            sideWidth,
-            middleHeight
+            sideWidth, middleHeight
         };
 
         layout.main =
@@ -279,6 +305,7 @@ void Interface::deleteSelected()
     synchronizeSelection();
 }
 
+
 void Interface::activateControl(Control control)
 {
     switch (control)
@@ -309,49 +336,104 @@ void Interface::activateControl(Control control)
 
         case Control::GridTool:
             clearFocus();
+
             tools.selectGrid();
+
             sidePanel.expand();
-            gridSettings.load(mainPanel.getGridDimensions());
-            break;
 
-        case Control::AddAtomTool:
-            clearFocus();
-            tools.selectAddAtom();
-            atomSettings.beginAdd();
-            sidePanel.expand();
-            break;
+            gridSettings.load(
+                mainPanel.getGridDimensions()
+            );
 
-        case Control::SelectAtomTool:
-            clearFocus();
-            tools.selectAtom();
-            sidePanel.expand();
-            break;
+            gridSettings.loadVisibility(
+                mainPanel.getGridVisibility()
+            );
 
-        case Control::EditAtomTool:
-        case Control::SceneEdit:
-            editSelected();
-            break;
-
-        case Control::DeleteAtomTool:
-            clearFocus();
-            tools.selectDeleteAtom();
-            sidePanel.expand();
-            break;
-
-        case Control::AtomDelete:
-        case Control::SceneDelete:
-            deleteSelected();
             break;
 
         case Control::GridX:
         case Control::GridY:
         case Control::GridZ:
+
+        case Control::GridXDecrease:
+        case Control::GridXIncrease:
+        case Control::GridYDecrease:
+        case Control::GridYIncrease:
+        case Control::GridZDecrease:
+        case Control::GridZIncrease:
+
+        case Control::GridPreset10:
+        case Control::GridPreset20:
+        case Control::GridPreset50:
+        case Control::GridPreset100:
+
             atomSettings.clearFocus();
+
             gridSettings.activate(control);
+
+            break;
+
+        case Control::GridShowAxes:
+        case Control::GridShowCenter:
+        case Control::GridShowGrid:
+        case Control::GridShowPoints:
+        case Control::GridReset:
+
+            atomSettings.clearFocus();
+
+            gridSettings.activate(control);
+
+            mainPanel.setGridVisibility(
+                gridSettings.getVisibility()
+            );
+
             break;
 
         case Control::GridApply:
             applyGridSettings();
+            break;
+
+        case Control::AddAtomTool:
+            clearFocus();
+
+            tools.selectAddAtom();
+
+            atomSettings.beginAdd();
+
+            sidePanel.expand();
+
+            break;
+
+        case Control::SelectAtomTool:
+            clearFocus();
+
+            tools.selectAtom();
+
+            sidePanel.expand();
+
+            break;
+
+        case Control::EditAtomTool:
+        case Control::SceneEdit:
+
+            editSelected();
+
+            break;
+
+        case Control::DeleteAtomTool:
+            clearFocus();
+
+            tools.selectDeleteAtom();
+
+            sidePanel.expand();
+
+            break;
+
+        case Control::AtomDelete:
+        case Control::SceneDelete:
+
+            deleteSelected();
+
             break;
 
         case Control::AtomPrevious:
@@ -360,27 +442,36 @@ void Interface::activateControl(Control control)
         case Control::AtomX:
         case Control::AtomY:
         case Control::AtomZ:
+
             gridSettings.clearFocus();
+
             atomSettings.activate(control);
+
             break;
 
         case Control::AtomAdd:
         case Control::AtomApply:
+
             applyAtomSettings();
+
             break;
 
         case Control::SceneRow:
             clearFocus();
 
-            mainPanel.getScene().selectAtom(pressedInstance);
+            mainPanel.getScene().selectAtom(
+                pressedInstance
+            );
 
             synchronizeSelection();
+
             break;
 
         default:
             break;
     }
 }
+
 
 void Interface::applyGridSettings()
 {
@@ -494,22 +585,34 @@ bool Interface::getMousePosition(
     return true;
 }
 
-void Interface::cancelInteraction()
+void Interface::resetMouseInteraction()
 {
-    dragging = false;
-    rotatingCamera = false;
-    mainPressed = false;
+    interaction = MouseInteraction::None;
+
+    selectionMoved = false;
     pressedInstance = 0;
 
-    controls.hovered = Control::None;
     controls.pressed = Control::None;
+}
+
+void Interface::cancelInteraction()
+{
+    resetMouseInteraction();
+
+    controls.hovered = Control::None;
 
     clearFocus();
 
-    previousMousePressed =
+    previousLeftPressed =
         glfwGetMouseButton(
             window,
             GLFW_MOUSE_BUTTON_LEFT
+        ) == GLFW_PRESS;
+
+    previousMiddlePressed =
+        glfwGetMouseButton(
+            window,
+            GLFW_MOUSE_BUTTON_MIDDLE
         ) == GLFW_PRESS;
 
     glfwSetCursor(window, defaultCursor);
@@ -535,123 +638,220 @@ void Interface::processInput(
         mouseX,
         mouseY
     ))
+    {
+        cancelInteraction();
         return;
+    }
 
     Layout layout = calculateLayout(
         framebufferWidth,
         framebufferHeight
     );
 
-    bool mousePressed =
+    bool leftPressed =
         glfwGetMouseButton(
             window,
             GLFW_MOUSE_BUTTON_LEFT
         ) == GLFW_PRESS;
 
+    bool middlePressed =
+        glfwGetMouseButton(
+            window,
+            GLFW_MOUSE_BUTTON_MIDDLE
+        ) == GLFW_PRESS;
+
+    bool leftStarted =
+        leftPressed && !previousLeftPressed;
+
+    bool middleStarted =
+        middlePressed && !previousMiddlePressed;
+
+    bool shiftPressed = isShiftPressed(window);
+
+    bool insideMain =
+        layout.main.contains(mouseX, mouseY);
+
     controls.hovered = detectControl(
-        layout, mouseX, mouseY
+        layout,
+        mouseX,
+        mouseY
     );
 
-    if (mousePressed && !previousMousePressed)
+    double deltaX = mouseX - previousMouseX;
+    double deltaY = previousMouseY - mouseY;
+
+    if (interaction == MouseInteraction::None)
     {
-        controls.pressed = controls.hovered;
-
-        pressX = mouseX;
-        pressY = mouseY;
-
-        if (!isGridField(controls.pressed) &&
-            !isAtomField(controls.pressed))
+        if (middleStarted && insideMain && !leftPressed)
+        {
             clearFocus();
 
-        if (controls.pressed == Control::SceneRow)
-        {
-            pressedInstance = bottomPanel.getRowInstance(
-                layout.bottom,
-                mainPanel.getScene(),
-                mouseX,
-                mouseY
-            );
+            interaction =
+                MouseInteraction::CameraRotation;
         }
+        else if (leftStarted && !middlePressed)
+        {
+            pressX = mouseX;
+            pressY = mouseY;
 
-        if (controls.pressed == Control::DragHandle)
-        {
-            dragging = true;
-        }
-        else if (
-            controls.pressed == Control::None &&
-            layout.main.contains(mouseX, mouseY)
-        )
-        {
-            mainPressed = true;
+            selectionMoved = false;
+
+            if (insideMain)
+            {
+                clearFocus();
+
+                interaction = shiftPressed
+                    ? MouseInteraction::CameraPan
+                    : MouseInteraction::AtomSelection;
+            }
+            else
+            {
+                controls.pressed = controls.hovered;
+
+                if (!isGridField(controls.pressed) &&
+                    !isAtomField(controls.pressed))
+                {
+                    clearFocus();
+                }
+
+                if (controls.pressed == Control::SceneRow)
+                {
+                    pressedInstance =
+                        bottomPanel.getRowInstance(
+                            layout.bottom,
+                            mainPanel.getScene(),
+                            mouseX,
+                            mouseY
+                        );
+                }
+
+                if (controls.pressed == Control::DragHandle)
+                {
+                    interaction =
+                        MouseInteraction::PanelDrag;
+                }
+                else if (controls.pressed != Control::None)
+                {
+                    interaction =
+                        MouseInteraction::ControlPress;
+                }
+            }
         }
     }
 
-    if (mousePressed && previousMousePressed)
+    switch (interaction)
     {
-        if (dragging)
+        case MouseInteraction::CameraRotation:
         {
-            sidePanel.setPosition(
-                mouseX < framebufferWidth * 0.5
-                    ? SidePosition::Left
-                    : SidePosition::Right
-            );
+            if (!middlePressed)
+            {
+                resetMouseInteraction();
+            }
+            else if (!middleStarted)
+            {
+                mainPanel.rotateCamera(
+                    deltaX,
+                    deltaY
+                );
+            }
+
+            break;
         }
-        else if (mainPressed)
+
+        case MouseInteraction::CameraPan:
         {
-            double distance = std::hypot(
+            if (!leftPressed)
+            {
+                resetMouseInteraction();
+            }
+            else if (!leftStarted)
+            {
+                mainPanel.panCamera(
+                    deltaX,
+                    deltaY,
+                    layout.main.height
+                );
+            }
+
+            break;
+        }
+
+        case MouseInteraction::AtomSelection:
+        {
+            double movement = std::hypot(
                 mouseX - pressX,
                 mouseY - pressY
             );
 
-            if (distance > 4.0)
-                rotatingCamera = true;
+            if (movement > 4.0)
+                selectionMoved = true;
 
-            if (rotatingCamera)
+            if (!leftPressed)
             {
-                mainPanel.rotateCamera(
-                    mouseX - previousMouseX,
-                    previousMouseY - mouseY
+                if (!selectionMoved && insideMain)
+                {
+                    mainPanel.selectAtomAt(
+                        layout.main,
+                        mouseX,
+                        mouseY
+                    );
+
+                    synchronizeSelection();
+                }
+
+                resetMouseInteraction();
+            }
+
+            break;
+        }
+
+        case MouseInteraction::PanelDrag:
+        {
+            if (!leftPressed)
+            {
+                resetMouseInteraction();
+            }
+            else
+            {
+                sidePanel.setPosition(
+                    mouseX < framebufferWidth * 0.5
+                        ? SidePosition::Left
+                        : SidePosition::Right
                 );
             }
-        }
-    }
 
-    if (!mousePressed && previousMousePressed)
-    {
-        if (mainPressed &&
-            !rotatingCamera &&
-            layout.main.contains(mouseX, mouseY))
-        {
-            mainPanel.selectAtomAt(
-                layout.main,
-                mouseX,
-                mouseY
-            );
-
-            synchronizeSelection();
+            break;
         }
-        else if (!dragging &&
-                 !rotatingCamera &&
-                 controls.pressed == controls.hovered)
+
+        case MouseInteraction::ControlPress:
         {
-            if (controls.pressed != Control::SceneRow ||
-                pressedInstance == bottomPanel.getRowInstance(
-                    layout.bottom,
-                    mainPanel.getScene(),
-                    mouseX,
-                    mouseY
-                ))
+            if (!leftPressed)
             {
-                activateControl(controls.pressed);
+                if (controls.pressed == controls.hovered)
+                {
+                    if (
+                        controls.pressed != Control::SceneRow ||
+                        pressedInstance ==
+                            bottomPanel.getRowInstance(
+                                layout.bottom,
+                                mainPanel.getScene(),
+                                mouseX,
+                                mouseY
+                            )
+                    )
+                    {
+                        activateControl(controls.pressed);
+                    }
+                }
+
+                resetMouseInteraction();
             }
+
+            break;
         }
 
-        dragging = false;
-        rotatingCamera = false;
-        mainPressed = false;
-        pressedInstance = 0;
-
-        controls.pressed = Control::None;
+        case MouseInteraction::None:
+            break;
     }
 
     layout = calculateLayout(
@@ -665,13 +865,18 @@ void Interface::processInput(
         mouseY
     );
 
-    if (isGridField(controls.hovered) ||
-        isAtomField(controls.hovered))
+    if (interaction == MouseInteraction::CameraRotation ||
+        interaction == MouseInteraction::CameraPan ||
+        interaction == MouseInteraction::PanelDrag)
+    {
+        glfwSetCursor(window, handCursor);
+    }
+    else if (isGridField(controls.hovered) ||
+             isAtomField(controls.hovered))
     {
         glfwSetCursor(window, textCursor);
     }
-    else if (dragging ||
-             controls.hovered != Control::None)
+    else if (controls.hovered != Control::None)
     {
         glfwSetCursor(window, handCursor);
     }
@@ -680,7 +885,8 @@ void Interface::processInput(
         glfwSetCursor(window, defaultCursor);
     }
 
-    previousMousePressed = mousePressed;
+    previousLeftPressed = leftPressed;
+    previousMiddlePressed = middlePressed;
 
     previousMouseX = mouseX;
     previousMouseY = mouseY;
@@ -697,7 +903,7 @@ void Interface::scrollCallback(
     );
 
     if (!self ||
-        self->dragging ||
+        self->interaction != MouseInteraction::None ||
         !glfwGetWindowAttrib(window, GLFW_FOCUSED))
         return;
 

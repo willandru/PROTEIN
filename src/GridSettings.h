@@ -14,6 +14,12 @@ public:
         const GridDimensions& dimensions
     );
 
+    void loadVisibility(
+        const GridVisibility& value
+    );
+
+    GridVisibility getVisibility() const;
+
     Control detectControl(
         const Rect& bounds,
         double mouseX,
@@ -53,6 +59,8 @@ private:
         "10", "10", "10"
     };
 
+    GridVisibility visibility;
+
     int activeField = -1;
 
     bool replaceOnInput = false;
@@ -61,9 +69,42 @@ private:
 
     bool statusError = false;
 
+    void changeDimension(
+        int index,
+        int increment
+    );
+
+    void setPreset(int dimension);
+
+    void resetDefaults();
+
+    Rect getSwitchRect(
+        const Rect& bounds,
+        int index
+    ) const;
+
     Rect getFieldRect(
         const Rect& bounds,
         int index
+    ) const;
+
+    Rect getDecreaseRect(
+        const Rect& bounds,
+        int index
+    ) const;
+
+    Rect getIncreaseRect(
+        const Rect& bounds,
+        int index
+    ) const;
+
+    Rect getPresetRect(
+        const Rect& bounds,
+        int index
+    ) const;
+
+    Rect getResetRect(
+        const Rect& bounds
     ) const;
 
     Rect getApplyRect(

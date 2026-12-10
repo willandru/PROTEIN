@@ -22,7 +22,8 @@ int Rect::centerY() const
 
 bool Rect::contains(
     double px,
-    double py) const
+    double py
+) const
 {
     return width > 0 &&
            height > 0 &&
@@ -36,13 +37,12 @@ void Panel::renderRectangle(
     const Rect& bounds,
     float r,
     float g,
-    float b)
+    float b
+)
 {
     if (bounds.width <= 0 ||
         bounds.height <= 0)
-    {
         return;
-    }
 
     glScissor(
         bounds.x,
@@ -58,7 +58,8 @@ void Panel::renderRectangle(
 float Panel::renderControlBackground(
     const Rect& bounds,
     Control control,
-    const ControlState& state)
+    const ControlState& state
+)
 {
     if (state.pressed == control)
     {
@@ -90,7 +91,8 @@ float Panel::renderControlBackground(
 void Panel::renderChevron(
     const Rect& bounds,
     Direction direction,
-    float brightness)
+    float brightness
+)
 {
     const int centerX = bounds.centerX();
     const int centerY = bounds.centerY();
@@ -148,7 +150,8 @@ void Panel::renderToggleButton(
     const Rect& bounds,
     Control control,
     Direction direction,
-    const ControlState& state)
+    const ControlState& state
+)
 {
     const float brightness =
         renderControlBackground(
@@ -161,5 +164,65 @@ void Panel::renderToggleButton(
         bounds,
         direction,
         brightness
+    );
+}
+
+void Panel::renderSwitch(
+    const Rect& bounds,
+    Control control,
+    const ControlState& state,
+    bool enabled
+)
+{
+    const bool hovered =
+        state.hovered == control;
+
+    const bool pressed =
+        state.pressed == control;
+
+    const float adjustment =
+        pressed ? -0.05f :
+        hovered ? 0.07f : 0.0f;
+
+    if (enabled)
+    {
+        renderRectangle(
+            bounds,
+            0.18f + adjustment,
+            0.42f + adjustment,
+            0.26f + adjustment
+        );
+    }
+    else
+    {
+        renderRectangle(
+            bounds,
+            0.25f + adjustment,
+            0.25f + adjustment,
+            0.25f + adjustment
+        );
+    }
+
+    const int margin = 3;
+
+    const int size =
+        bounds.height - 2 * margin;
+
+    const Rect handle
+    {
+        enabled
+            ? bounds.x + bounds.width - size - margin
+            : bounds.x + margin,
+
+        bounds.y + margin,
+        size,
+        size
+    };
+
+    renderRectangle(
+        handle,
+        0.85f,
+        0.85f,
+        0.85f
     );
 }

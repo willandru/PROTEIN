@@ -7,15 +7,16 @@
 
 void Camera::rotate(
     double deltaX,
-    double deltaY)
+    double deltaY
+)
 {
     azimuth -=
-        static_cast<float>(deltaX)
-        * rotationSensitivity;
+        static_cast<float>(deltaX) *
+        rotationSensitivity;
 
     elevation -=
-        static_cast<float>(deltaY)
-        * rotationSensitivity;
+        static_cast<float>(deltaY) *
+        rotationSensitivity;
 
     azimuth = std::fmod(azimuth, 360.0f);
 
@@ -26,11 +27,50 @@ void Camera::rotate(
     );
 }
 
+void Camera::pan(
+    double deltaX,
+    double deltaY,
+    int viewportHeight
+)
+{
+    if (viewportHeight <= 0)
+        return;
+
+    glm::vec3 forward = glm::normalize(
+        target - getPosition()
+    );
+
+    glm::vec3 worldUp(
+        0.0f,
+        0.0f,
+        1.0f
+    );
+
+    glm::vec3 right = glm::normalize(
+        glm::cross(forward, worldUp)
+    );
+
+    glm::vec3 up = glm::normalize(
+        glm::cross(right, forward)
+    );
+
+    float scale =
+        2.0f * distance *
+        std::tan(
+            glm::radians(fieldOfView) * 0.5f
+        ) /
+        static_cast<float>(viewportHeight);
+
+    target +=
+        -right * static_cast<float>(deltaX) * scale +
+         up * static_cast<float>(deltaY) * scale;
+}
+
 void Camera::zoom(double offset)
 {
     distance *= std::exp(
-        -static_cast<float>(offset)
-        * zoomSensitivity
+        -static_cast<float>(offset) *
+        zoomSensitivity
     );
 
     distance = std::clamp(
@@ -44,9 +84,9 @@ void Camera::reset()
 {
     target = glm::vec3(0.0f);
 
-    distance = 220.0f;
-    azimuth = 45.0f;
-    elevation = 30.0f;
+    distance = INITIAL_DISTANCE;
+    azimuth = INITIAL_AZIMUTH;
+    elevation = INITIAL_ELEVATION;
 }
 
 glm::vec3 Camera::getPosition() const
@@ -71,7 +111,8 @@ glm::mat4 Camera::getViewMatrix() const
 }
 
 glm::mat4 Camera::getProjectionMatrix(
-    float aspectRatio) const
+    float aspectRatio
+) const
 {
     return glm::perspective(
         glm::radians(fieldOfView),

@@ -7,7 +7,16 @@ class Camera
 public:
     Camera() = default;
 
-    void rotate(double deltaX, double deltaY);
+    void rotate(
+        double deltaX,
+        double deltaY
+    );
+
+    void pan(
+        double deltaX,
+        double deltaY,
+        int viewportHeight
+    );
 
     void zoom(double offset);
 
@@ -22,11 +31,15 @@ public:
     ) const;
 
 private:
+    static constexpr float INITIAL_DISTANCE = 22.0f;
+    static constexpr float INITIAL_AZIMUTH = 45.0f;
+    static constexpr float INITIAL_ELEVATION = 30.0f;
+
     glm::vec3 target{0.0f, 0.0f, 0.0f};
 
-    float distance = 220.0f;
-    float azimuth = 45.0f;
-    float elevation = 30.0f;
+    float distance = INITIAL_DISTANCE;
+    float azimuth = INITIAL_AZIMUTH;
+    float elevation = INITIAL_ELEVATION;
 
     float fieldOfView = 45.0f;
 
