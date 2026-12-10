@@ -12,7 +12,8 @@ enum class Tool
     None,
     Grid,
     AddAtom,
-    EditAtom
+    EditAtom,
+    Visualization
 };
 
 struct ToolState
@@ -57,6 +58,12 @@ struct ToolState
     {
         category = ToolCategory::Atoms;
         selected = Tool::EditAtom;
+    }
+
+    void selectVisualization()
+    {
+        category = ToolCategory::Atoms;
+        selected = Tool::Visualization;
     }
 
     void clearTool()

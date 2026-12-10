@@ -15,7 +15,8 @@ void TopPanel::toggle()
 
 Rect TopPanel::getToggleRect(const Rect& bounds) const
 {
-    return {
+    return
+    {
         bounds.x + bounds.width - BUTTON_SIZE - BUTTON_MARGIN,
         bounds.y + bounds.height - BUTTON_SIZE - BUTTON_MARGIN,
         BUTTON_SIZE,
@@ -48,6 +49,7 @@ Rect TopPanel::getToolRect(
     {
         if (control == Control::AtomsTool) index = 0;
         if (control == Control::AddAtomTool) index = 1;
+        if (control == Control::VisualizationTool) index = 2;
     }
 
     if (index < 0)
@@ -57,6 +59,7 @@ Rect TopPanel::getToolRect(
     {
         bounds.x + TOOL_MARGIN +
             index * (TOOL_SIZE + TOOL_MARGIN),
+
         bounds.y + TOOL_MARGIN,
         TOOL_SIZE,
         TOOL_SIZE
@@ -84,7 +87,8 @@ Control TopPanel::detectControl(
         Control::SpaceTool,
         Control::GridTool,
         Control::AtomsTool,
-        Control::AddAtomTool
+        Control::AddAtomTool,
+        Control::VisualizationTool
     };
 
     for (Control control : items)
@@ -123,7 +127,9 @@ void TopPanel::renderTool(
 
     Panel::renderRectangle(
         bounds,
-        border, border, border
+        border,
+        border,
+        border
     );
 
     Panel::renderRectangle(
@@ -133,7 +139,9 @@ void TopPanel::renderTool(
             bounds.width - 2,
             bounds.height - 2
         },
-        background, background, background
+        background,
+        background,
+        background
     );
 
     int cx = bounds.centerX();
@@ -217,6 +225,34 @@ void TopPanel::renderTool(
         rectangle(cx - 9, cy - 1, 19, 3);
         rectangle(cx - 1, cy - 9, 3, 19);
     }
+    else if (control == Control::VisualizationTool)
+    {
+        constexpr float PI = 3.14159265f;
+
+        for (int i = 0; i < 48; ++i)
+        {
+            float t = i * 2.0f * PI / 48.0f;
+
+            int x = cx + static_cast<int>(
+                12.0f * std::cos(t)
+            );
+
+            int y = cy + static_cast<int>(
+                7.0f * std::sin(t)
+            );
+
+            rectangle(x, y, 2, 2);
+        }
+
+        for (int y = -4; y <= 4; ++y)
+        {
+            for (int x = -4; x <= 4; ++x)
+            {
+                if (x * x + y * y <= 16)
+                    rectangle(cx + x, cy + y, 1, 1);
+            }
+        }
+    }
 
     glScissor(
         panelBounds.x,
@@ -227,7 +263,8 @@ void TopPanel::renderTool(
 
     text.render(
         label,
-        bounds.centerX() - text.measure(label, 15.0f) * 0.5f,
+        bounds.centerX() -
+            text.measure(label, 15.0f) * 0.5f,
         bounds.y + 4.0f,
         15.0f,
         framebufferWidth,
@@ -244,7 +281,10 @@ void TopPanel::render(
     int framebufferHeight
 ) const
 {
-    Panel::renderRectangle(bounds, 0.15f, 0.15f, 0.15f);
+    Panel::renderRectangle(
+        bounds,
+        0.15f, 0.15f, 0.15f
+    );
 
     Panel::renderToggleButton(
         getToggleRect(bounds),
@@ -284,6 +324,11 @@ void TopPanel::render(
             Control::AddAtomTool,
             "Add",
             tools.selected == Tool::AddAtom
+        },
+        {
+            Control::VisualizationTool,
+            "View",
+            tools.selected == Tool::Visualization
         }
     };
 

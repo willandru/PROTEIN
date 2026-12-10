@@ -10,6 +10,8 @@
 class AtomicCatalog
 {
 public:
+    static constexpr std::size_t COLUMN_COUNT = 37;
+
     bool load(const std::string& filePath);
 
     const AtomicSpecies* findById(int speciesId) const;
@@ -17,7 +19,6 @@ public:
     const std::vector<AtomicSpecies>& getSpecies() const;
 
     std::size_t getSpeciesCount() const;
-
     std::size_t getElementCount() const;
 
     bool isEmpty() const;

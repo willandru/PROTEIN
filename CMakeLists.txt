@@ -41,6 +41,7 @@ add_executable(PROTEIN ${SOURCE_FILES})
 target_include_directories(PROTEIN PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/src"
     "${CMAKE_CURRENT_SOURCE_DIR}/externals/glm"
+    "${CMAKE_CURRENT_SOURCE_DIR}/externals"
 )
 
 target_compile_definitions(PROTEIN PRIVATE

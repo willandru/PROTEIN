@@ -29,8 +29,10 @@ bool AtomicScene::addAtom(
     if (!validate(speciesId, position))
         return false;
 
-    if (nextInstanceId ==
-        std::numeric_limits<std::uint64_t>::max())
+    if (
+        nextInstanceId ==
+        std::numeric_limits<std::uint64_t>::max()
+    )
         return false;
 
     AtomicInstance instance;

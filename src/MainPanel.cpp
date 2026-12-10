@@ -337,3 +337,16 @@ std::size_t MainPanel::getAtomCount() const
 {
     return atomicScene.getInstanceCount();
 }
+
+const AtomicRenderSettings&
+MainPanel::getAtomicRenderSettings() const
+{
+    return atomRenderer.getSettings();
+}
+
+void MainPanel::setAtomicRenderSettings(
+    const AtomicRenderSettings& settings
+)
+{
+    atomRenderer.setSettings(settings);
+}

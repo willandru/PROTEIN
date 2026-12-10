@@ -8,6 +8,7 @@
 #include "ToolState.h"
 #include "GridSettings.h"
 #include "AtomSettings.h"
+#include "VisualizationSettings.h"
 #include "TextRenderer.h"
 #include "AtomicCatalog.h"
 
@@ -29,7 +30,10 @@ public:
 
     bool initialize();
 
-    bool isValidFramebuffer(int width, int height) const;
+    bool isValidFramebuffer(
+        int width,
+        int height
+    ) const;
 
     void processInput(
         int framebufferWidth,
@@ -72,6 +76,8 @@ private:
 
     GridSettings gridSettings;
     AtomSettings atomSettings;
+    VisualizationSettings visualizationSettings;
+
     TextRenderer textRenderer;
 
     ControlState controls;
@@ -91,7 +97,10 @@ private:
     GLFWcursor* handCursor = nullptr;
     GLFWcursor* textCursor = nullptr;
 
-    Layout calculateLayout(int width, int height) const;
+    Layout calculateLayout(
+        int width,
+        int height
+    ) const;
 
     Control detectControl(
         const Layout& layout,

@@ -44,7 +44,8 @@ Rect SidePanel::getHandleRect(
     if (collapsed)
         return {};
 
-    return {
+    return
+    {
         bounds.centerX() - 12,
         getHeaderCenterY(bounds) - 12,
         24, 24
@@ -59,7 +60,8 @@ Rect SidePanel::getToggleRect(
         ? bounds.x + bounds.width - BUTTON_SIZE - BUTTON_MARGIN
         : bounds.x + BUTTON_MARGIN;
 
-    return {
+    return
+    {
         x,
         getHeaderCenterY(bounds) - BUTTON_SIZE / 2,
         BUTTON_SIZE,
@@ -90,7 +92,9 @@ void SidePanel::renderDragHandle(
                     handle.centerY() - 6 + row * 5,
                     3, 3
                 },
-                brightness, brightness, brightness
+                brightness,
+                brightness,
+                brightness
             );
         }
     }
@@ -102,20 +106,28 @@ void SidePanel::render(
     const ToolState& tools,
     const GridSettings& gridSettings,
     const AtomSettings& atomSettings,
+    const VisualizationSettings& visualizationSettings,
     const AtomicScene& scene,
     const TextRenderer& text,
     int framebufferWidth,
     int framebufferHeight
 ) const
 {
-    Panel::renderRectangle(bounds, 0.12f, 0.12f, 0.12f);
+    Panel::renderRectangle(
+        bounds,
+        0.12f, 0.12f, 0.12f
+    );
 
     Direction direction;
 
     if (isOnLeft())
-        direction = collapsed ? Direction::Right : Direction::Left;
+        direction = collapsed
+            ? Direction::Right
+            : Direction::Left;
     else
-        direction = collapsed ? Direction::Left : Direction::Right;
+        direction = collapsed
+            ? Direction::Left
+            : Direction::Right;
 
     Panel::renderToggleButton(
         getToggleRect(bounds),
@@ -139,7 +151,18 @@ void SidePanel::render(
             framebufferHeight
         );
     }
-    else if (tools.selected != Tool::None)
+    else if (tools.selected == Tool::Visualization)
+    {
+        visualizationSettings.render(
+            bounds,
+            controls,
+            text,
+            framebufferWidth,
+            framebufferHeight
+        );
+    }
+    else if (tools.selected == Tool::AddAtom ||
+             tools.selected == Tool::EditAtom)
     {
         atomSettings.render(
             bounds,

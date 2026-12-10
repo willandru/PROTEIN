@@ -1,10 +1,13 @@
 #pragma once
 
 #include <string>
+#include <optional>
+#include <nlohmann/json.hpp>
 
 struct AtomicSpecies
 {
     int species_id = 0;
+
     std::string name;
     std::string common_name;
     std::string symbol;
@@ -32,4 +35,26 @@ struct AtomicSpecies
     std::string nuclear_state;
     double nuclear_spin = 0.0;
     bool nuclear_stability = false;
+
+    double nuclear_radius = 0.0;
+
+    std::optional<double> covalent_radius;
+    std::optional<double> vdw_radius;
+
+    std::optional<double> ionization_energy;
+    std::optional<double> electron_affinity;
+
+    std::optional<double> electronic_mean_radius;
+    std::optional<double> electronic_radius_90;
+    std::optional<double> electronic_radius_95;
+    std::optional<double> electronic_radius_99;
+
+    nlohmann::json nuclear_geometry;
+    nlohmann::json shell_geometry;
+    nlohmann::json subshell_geometry;
+    nlohmann::json orbital_geometry;
+    nlohmann::json electronic_geometry;
+
+    std::string nuclear_method;
+    std::string electronic_method;
 };

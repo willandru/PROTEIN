@@ -1,271 +1,28 @@
 import csv
+import hashlib
 import json
-import re
+import math
+
 from pathlib import Path
-from functools import lru_cache
 
-from mendeleev import element
+import numpy as np
 
+import atomic_model as model
 
-# ============================================================
-# 1. CONFIGURACIÓN
-# ============================================================
 
 OUTPUT_DIR = Path(__file__).resolve().parent / "data"
 
+SPECIES_PATH = OUTPUT_DIR / "atomic_species.csv"
+GEOMETRY_PATH = OUTPUT_DIR / "atomic_geometry.csv"
+
+ELECTRON_MASS_U = 0.000548579909065
+U_ENERGY_EV = 931494102.42
+
 EXPECTED_SPECIES = 70
 EXPECTED_ELEMENTS = 30
-EXPECTED_COLUMNS = 21
 
 
-# ============================================================
-# 2. CATÁLOGO DE ESPECIES ATÓMICAS
-# ============================================================
-#
-# Formato:
-# (
-#     número atómico Z,
-#     número másico A,
-#     carga eléctrica,
-#     nombre común
-# )
-#
-
-SPECIES = [
-    (1, 1, 0, "Protio"),
-    (1, 1, 1, "Protón"),
-    (1, 1, -1, "Hidruro"),
-    (1, 2, 0, "Deuterio"),
-    (1, 3, 0, "Tritio"),
-
-    (2, 3, 0, "Helio-3"),
-    (2, 4, 0, "Helio-4"),
-
-    (3, 7, 0, "Litio-7"),
-    (3, 7, 1, "Catión litio"),
-
-    (4, 9, 0, "Berilio-9"),
-    (4, 9, 2, "Catión berilio"),
-
-    (5, 11, 0, "Boro-11"),
-
-    (6, 12, 0, "Carbono-12"),
-    (6, 12, -1, "Anión carbono"),
-    (6, 13, 0, "Carbono-13"),
-    (6, 14, 0, "Carbono-14"),
-
-    (7, 14, 0, "Nitrógeno-14"),
-    (7, 15, 0, "Nitrógeno-15"),
-
-    (8, 16, 0, "Oxígeno-16"),
-    (8, 16, -1, "Anión oxígeno"),
-    (8, 17, 0, "Oxígeno-17"),
-    (8, 18, 0, "Oxígeno-18"),
-
-    (9, 19, 0, "Flúor-19"),
-    (9, 19, -1, "Fluoruro"),
-
-    (10, 20, 0, "Neón-20"),
-
-    (11, 23, 0, "Sodio-23"),
-    (11, 23, 1, "Catión sodio"),
-
-    (12, 24, 0, "Magnesio-24"),
-    (12, 24, 2, "Catión magnesio"),
-
-    (13, 27, 0, "Aluminio-27"),
-    (13, 27, 3, "Catión aluminio"),
-
-    (14, 28, 0, "Silicio-28"),
-
-    (15, 31, 0, "Fósforo-31"),
-    (15, 31, -1, "Anión fósforo"),
-
-    (16, 32, 0, "Azufre-32"),
-    (16, 32, -1, "Anión azufre"),
-    (16, 34, 0, "Azufre-34"),
-
-    (17, 35, 0, "Cloro-35"),
-    (17, 35, -1, "Cloruro"),
-    (17, 37, 0, "Cloro-37"),
-
-    (18, 40, 0, "Argón-40"),
-
-    (19, 39, 0, "Potasio-39"),
-    (19, 39, 1, "Catión potasio"),
-
-    (20, 40, 0, "Calcio-40"),
-    (20, 40, 2, "Catión calcio"),
-
-    (24, 52, 0, "Cromo-52"),
-    (24, 52, 2, "Cromo II"),
-    (24, 52, 3, "Cromo III"),
-
-    (25, 55, 0, "Manganeso-55"),
-    (25, 55, 2, "Manganeso II"),
-    (25, 55, 3, "Manganeso III"),
-
-    (26, 56, 0, "Hierro-56"),
-    (26, 56, 2, "Ion ferroso"),
-    (26, 56, 3, "Ion férrico"),
-
-    (27, 59, 0, "Cobalto-59"),
-    (27, 59, 2, "Cobalto II"),
-    (27, 59, 3, "Cobalto III"),
-
-    (28, 58, 0, "Níquel-58"),
-    (28, 58, 2, "Níquel II"),
-
-    (29, 63, 0, "Cobre-63"),
-    (29, 63, 1, "Ion cuproso"),
-    (29, 63, 2, "Ion cúprico"),
-
-    (30, 64, 0, "Zinc-64"),
-    (30, 64, 2, "Catión zinc"),
-
-    (34, 80, 0, "Selenio-80"),
-    (34, 80, -1, "Anión selenio"),
-
-    (35, 79, 0, "Bromo-79"),
-    (35, 79, -1, "Bromuro"),
-
-    (53, 127, 0, "Yodo-127"),
-    (53, 127, -1, "Yoduro"),
-]
-
-
-# ============================================================
-# 3. NOMBRES DE LOS ELEMENTOS
-# ============================================================
-
-ELEMENT_NAMES = {
-    1: "Hidrógeno",
-    2: "Helio",
-    3: "Litio",
-    4: "Berilio",
-    5: "Boro",
-    6: "Carbono",
-    7: "Nitrógeno",
-    8: "Oxígeno",
-    9: "Flúor",
-    10: "Neón",
-    11: "Sodio",
-    12: "Magnesio",
-    13: "Aluminio",
-    14: "Silicio",
-    15: "Fósforo",
-    16: "Azufre",
-    17: "Cloro",
-    18: "Argón",
-    19: "Potasio",
-    20: "Calcio",
-    24: "Cromo",
-    25: "Manganeso",
-    26: "Hierro",
-    27: "Cobalto",
-    28: "Níquel",
-    29: "Cobre",
-    30: "Zinc",
-    34: "Selenio",
-    35: "Bromo",
-    53: "Yodo",
-}
-
-
-# ============================================================
-# 4. CONFIGURACIONES ELECTRÓNICAS IÓNICAS
-# ============================================================
-#
-# Se almacenan explícitamente para evitar aplicar reglas
-# generales de ionización a los metales de transición.
-#
-
-ION_CONFIGURATIONS = {
-    (1, 1): "",
-    (1, -1): "1s2",
-
-    (3, 1): "[He]",
-    (4, 2): "[He]",
-
-    (6, -1): "[He] 2s2 2p3",
-    (8, -1): "[He] 2s2 2p5",
-    (9, -1): "[Ne]",
-
-    (11, 1): "[Ne]",
-    (12, 2): "[Ne]",
-    (13, 3): "[Ne]",
-
-    (15, -1): "[Ne] 3s2 3p4",
-    (16, -1): "[Ne] 3s2 3p5",
-    (17, -1): "[Ar]",
-
-    (19, 1): "[Ar]",
-    (20, 2): "[Ar]",
-
-    (24, 2): "[Ar] 3d4",
-    (24, 3): "[Ar] 3d3",
-
-    (25, 2): "[Ar] 3d5",
-    (25, 3): "[Ar] 3d4",
-
-    (26, 2): "[Ar] 3d6",
-    (26, 3): "[Ar] 3d5",
-
-    (27, 2): "[Ar] 3d7",
-    (27, 3): "[Ar] 3d6",
-
-    (28, 2): "[Ar] 3d8",
-
-    (29, 1): "[Ar] 3d10",
-    (29, 2): "[Ar] 3d9",
-
-    (30, 2): "[Ar] 3d10",
-
-    (34, -1): "[Ar] 3d10 4s2 4p5",
-    (35, -1): "[Kr]",
-    (53, -1): "[Kr] 4d10 5s2 5p6",
-}
-
-
-# ============================================================
-# 5. CONSTANTES ELECTRÓNICAS
-# ============================================================
-
-NOBLE_GAS_CORES = {
-    "[He]": "1s2",
-
-    "[Ne]": "1s2 2s2 2p6",
-
-    "[Ar]": "1s2 2s2 2p6 3s2 3p6",
-
-    "[Kr]": "1s2 2s2 2p6 3s2 3p6 3d10 4s2 4p6",
-}
-
-ORBITALS_PER_SUBSHELL = {
-    "s": 1,
-    "p": 3,
-    "d": 5,
-    "f": 7,
-}
-
-ANGULAR_QUANTUM_NUMBER = {
-    "s": 0,
-    "p": 1,
-    "d": 2,
-    "f": 3,
-}
-
-SUPERSCRIPT = str.maketrans(
-    "0123456789+-",
-    "⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻",
-)
-
-
-# ============================================================
-# 6. COLUMNAS DE LA TABLA
-# ============================================================
-
-COLUMNS = [
+SPECIES_COLUMNS = [
     "species_id",
     "name",
     "common_name",
@@ -277,422 +34,1261 @@ COLUMNS = [
     "neutrons",
     "electrons",
     "neutral_isotope_mass",
+    "atomic_mass",
+    "nuclear_state",
+    "nuclear_spin",
+    "nuclear_stability",
+    "nuclear_radius",
     "electron_configuration",
+    "electronic_state",
+    "electronic_spin",
     "shell_count",
     "subshell_count",
     "orbital_count",
     "unpaired_electrons",
-    "electronic_state",
-    "electronic_spin",
-    "nuclear_state",
-    "nuclear_spin",
-    "nuclear_stability",
+    "electronic_mean_radius",
+    "electronic_rms_radius",
+    "electronic_radius_90",
+    "electronic_radius_95",
+    "electronic_radius_99",
+    "covalent_radius",
+    "vdw_radius",
+    "ionization_energy",
+    "electron_affinity",
+    "electronegativity",
+    "polarizability",
+    "shell_data",
+    "subshell_data",
+    "orbital_data",
+    "nuclear_method",
+    "electronic_method",
 ]
 
 
-# ============================================================
-# 7. CONSULTA DE MENDELEEV
-# ============================================================
+GEOMETRY_COLUMNS = [
+    "geometry_id",
+    "geometry_type",
+    "species_ids",
+    "n",
+    "l",
+    "orbital_index",
+    "primitive_type",
+    "coordinate_unit",
+    "vertex_count",
+    "index_count",
+    "vertices",
+    "normals",
+    "indices",
+    "phase",
+    "attributes",
+    "references",
+    "containment",
+    "geometry_method",
+]
 
-@lru_cache(maxsize=None)
-def get_element(Z):
-    """
-    Consulta un elemento químico.
 
-    La caché evita consultar repetidamente el mismo elemento
-    cuando existen varios isótopos o estados de ionización.
-    """
-
-    return element(Z)
+JSON_SPECIES_COLUMNS = {
+    "shell_data",
+    "subshell_data",
+    "orbital_data",
+}
 
 
-@lru_cache(maxsize=None)
-def get_isotope(Z, A):
-    """Obtiene un isótopo específico de Mendeleev."""
+JSON_GEOMETRY_COLUMNS = {
+    "species_ids",
+    "vertices",
+    "normals",
+    "indices",
+    "phase",
+    "attributes",
+    "references",
+}
 
-    chemical_element = get_element(Z)
 
-    for isotope in chemical_element.isotopes:
+GRAPHICAL_FIELDS = {
+    "spheres",
+    "surface",
+    "electron_markers",
+    "vacancy_markers",
+    "probability_points",
+    "cloud_containment",
+    "shared_meshes",
+}
 
-        if isotope.mass_number == A:
 
-            return isotope
-
-    raise ValueError(
-        f"Isótopo no encontrado: Z={Z}, A={A}"
+def serialize(value):
+    return json.dumps(
+        value,
+        ensure_ascii=False,
+        separators=(",", ":"),
+        allow_nan=False,
+        sort_keys=True,
     )
 
 
-# ============================================================
-# 8. PROPIEDADES NUCLEARES
-# ============================================================
-
-def parse_nuclear_spin(value):
-    """
-    Convierte el espín nuclear a un número decimal.
-
-    Ejemplos:
-        "1/2" -> 0.5
-        "3/2" -> 1.5
-        "0"   -> 0.0
-    """
-
+def optional_number(value):
     if value is None:
+        return None
 
-        raise ValueError("Espín nuclear no disponible.")
+    value = float(value)
 
-    text = str(value).strip()
+    if not math.isfinite(value):
+        return None
 
-    if "/" in text:
-
-        numerator, denominator = text.split("/")
-
-        return float(numerator) / float(denominator)
-
-    return float(text)
+    return value
 
 
-def get_nuclear_properties(Z, A):
-    """Extrae las propiedades isotópicas tabuladas."""
+def calculate_atomic_mass(species):
+    Z = species["atomic_number"]
+    charge = species["charge"]
 
-    isotope = get_isotope(Z, A)
+    neutral_mass = species["neutral_isotope_mass"]
 
-    if isotope.mass is None:
+    if charge == 0:
+        return neutral_mass
 
-        raise ValueError(
-            f"Masa isotópica no disponible: Z={Z}, A={A}"
+    chemical_element = model.get_element(Z)
+
+    mass = neutral_mass - charge * ELECTRON_MASS_U
+
+    if charge > 0:
+        energies = [
+            optional_number(
+                chemical_element.ionenergies.get(index)
+            )
+            for index in range(1, charge + 1)
+        ]
+
+        if any(energy is None for energy in energies):
+            return None
+
+        mass += sum(energies) / U_ENERGY_EV
+
+    elif charge == -1:
+        affinity = optional_number(
+            chemical_element.electron_affinity
         )
 
-    if isotope.is_radioactive is None:
+        if affinity is None:
+            return None
 
-        raise ValueError(
-            f"Estabilidad nuclear no disponible: Z={Z}, A={A}"
-        )
+        mass -= affinity / U_ENERGY_EV
 
+    else:
+        return None
+
+    return round(mass, 12)
+
+
+def calculate_electronic_rms_radius(species):
+    electrons = species["electrons"]
+
+    if electrons == 0:
+        return None
+
+    squared_radius = sum(
+        subshell["electrons"]
+        * subshell["rms_radius"] ** 2
+        for subshell in species["subshell_geometry"]
+    )
+
+    return round(
+        math.sqrt(squared_radius / electrons),
+        10,
+    )
+
+
+def get_electronegativity(species):
+    if species["charge"] != 0:
+        return None
+
+    chemical_element = model.get_element(
+        species["atomic_number"]
+    )
+
+    return optional_number(
+        chemical_element.en_pauling
+    )
+
+
+def get_polarizability(species):
+    if species["charge"] != 0:
+        return None
+
+    chemical_element = model.get_element(
+        species["atomic_number"]
+    )
+
+    polarizability = optional_number(
+        chemical_element.dipole_polarizability
+    )
+
+    if polarizability is None:
+        return None
+
+    return round(
+        polarizability * model.BOHR_RADIUS ** 3,
+        10,
+    )
+
+
+def extract_physical_fields(data):
     return {
-        "neutral_isotope_mass": float(isotope.mass),
-
-        "nuclear_spin": parse_nuclear_spin(isotope.spin),
-
-        "nuclear_stability": not bool(isotope.is_radioactive),
+        key: value
+        for key, value in data.items()
+        if key not in GRAPHICAL_FIELDS
     }
 
 
-# ============================================================
-# 9. CONFIGURACIÓN ELECTRÓNICA
-# ============================================================
+def create_shell_data(species):
+    shells = []
 
-def expand_configuration(configuration):
-    """Expande las configuraciones abreviadas."""
+    for shell in species["shell_geometry"]:
+        data = extract_physical_fields(shell)
 
-    for core, expanded in NOBLE_GAS_CORES.items():
+        n = shell["n"]
 
-        configuration = configuration.replace(
-            core,
-            expanded,
+        represented_capacity = sum(
+            2 * (2 * subshell["l"] + 1)
+            for subshell in species["subshell_geometry"]
+            if subshell["n"] == n
         )
 
-    return configuration.strip()
+        data["capacity"] = 2 * n ** 2
 
-
-def parse_configuration(configuration):
-    """Convierte una configuración en subniveles y ocupaciones."""
-
-    configuration = expand_configuration(configuration)
-
-    if not configuration:
-
-        return {}
-
-    subshells = {}
-
-    for token in configuration.split():
-
-        match = re.fullmatch(
-            r"(\d+)([spdf])(\d*)",
-            token,
+        data["vacancies"] = (
+            data["capacity"] - data["electrons"]
         )
 
-        if match is None:
+        data["represented_capacity"] = (
+            represented_capacity
+        )
 
-            raise ValueError(
-                f"Configuración inválida: {token}"
-            )
+        data["represented_vacancies"] = (
+            represented_capacity - data["electrons"]
+        )
 
-        n = int(match.group(1))
+        shells.append(data)
 
-        subshell = match.group(2)
+    return shells
 
-        occupation = int(match.group(3) or "1")
 
-        l = ANGULAR_QUANTUM_NUMBER[subshell]
+def create_subshell_data(species):
+    subshells = []
 
-        capacity = 2 * ORBITALS_PER_SUBSHELL[subshell]
+    for subshell in species["subshell_geometry"]:
+        data = extract_physical_fields(subshell)
 
-        if not 0 <= l < n:
+        l = subshell["l"]
 
-            raise ValueError(
-                f"Subnivel inválido: {token}"
-            )
+        data["capacity"] = 2 * (2 * l + 1)
 
-        if not 1 <= occupation <= capacity:
+        data["vacancies"] = (
+            data["capacity"] - data["electrons"]
+        )
 
-            raise ValueError(
-                f"Ocupación inválida: {token}"
-            )
-
-        key = (n, subshell)
-
-        if key in subshells:
-
-            raise ValueError(
-                f"Subnivel duplicado: {token}"
-            )
-
-        subshells[key] = occupation
+        subshells.append(data)
 
     return subshells
 
 
-def get_electron_configuration(Z, charge):
-    """Consulta la configuración electrónica correspondiente."""
+def create_orbital_data(species):
+    orbitals = []
 
-    if charge == 0:
+    for orbital in species["orbital_geometry"]:
+        data = extract_physical_fields(orbital)
 
-        configuration = get_element(Z).econf
+        data["capacity"] = 2
 
-    else:
-
-        configuration = ION_CONFIGURATIONS[(Z, charge)]
-
-    return parse_configuration(configuration)
-
-
-def configuration_to_string(configuration):
-    """Ordena y convierte la configuración a texto."""
-
-    ordered = sorted(
-        configuration.items(),
-        key=lambda item: (
-            item[0][0],
-            ANGULAR_QUANTUM_NUMBER[item[0][1]],
-        ),
-    )
-
-    if not ordered:
-
-        return "none"
-
-    return " ".join(
-        f"{n}{subshell}{occupation}"
-        for (n, subshell), occupation in ordered
-    )
-
-
-# ============================================================
-# 10. PROPIEDADES ELECTRÓNICAS DERIVADAS
-# ============================================================
-
-def get_electronic_properties(Z, charge):
-    """
-    Obtiene propiedades electrónicas a partir de la
-    configuración fundamental.
-
-    No calcula funciones de onda, radios ni cargas efectivas.
-    """
-
-    configuration = get_electron_configuration(
-        Z,
-        charge,
-    )
-
-    electrons = Z - charge
-
-    configuration_electrons = sum(
-        configuration.values()
-    )
-
-    if configuration_electrons != electrons:
-
-        raise ValueError(
-            f"Configuración inconsistente: "
-            f"Z={Z}, carga={charge}, "
-            f"esperados={electrons}, "
-            f"encontrados={configuration_electrons}"
+        data["vacancies"] = (
+            2 - data["electrons"]
         )
 
-    occupied_shells = {
-        n
-        for n, subshell in configuration
+        orbitals.append(data)
+
+    return orbitals
+
+
+def create_species_row(species):
+    row = {
+        column: species.get(column)
+        for column in SPECIES_COLUMNS
     }
 
-    occupied_orbitals = 0
+    row["atomic_mass"] = calculate_atomic_mass(
+        species
+    )
 
-    unpaired_electrons = 0
+    row["electronic_rms_radius"] = (
+        calculate_electronic_rms_radius(species)
+    )
 
-    for (_, subshell), occupation in configuration.items():
+    row["electronegativity"] = (
+        get_electronegativity(species)
+    )
 
-        degeneracy = ORBITALS_PER_SUBSHELL[subshell]
+    row["polarizability"] = (
+        get_polarizability(species)
+    )
 
-        occupied_orbitals += min(
-            occupation,
-            degeneracy,
+    row["shell_data"] = create_shell_data(
+        species
+    )
+
+    row["subshell_data"] = create_subshell_data(
+        species
+    )
+
+    row["orbital_data"] = create_orbital_data(
+        species
+    )
+
+    return row
+
+
+class GeometryRegistry:
+
+    def __init__(self):
+        self.rows = []
+        self.signatures = {}
+
+    def register(
+        self,
+        species_id,
+        geometry_type,
+        primitive_type,
+        vertices=None,
+        normals=None,
+        indices=None,
+        phase=None,
+        attributes=None,
+        reference=None,
+        n=None,
+        l=None,
+        orbital_index=None,
+        containment=None,
+        coordinate_unit="angstrom",
+        geometry_method=None,
+    ):
+        vertices = (
+            [] if vertices is None else vertices
         )
 
-        unpaired_electrons += min(
-            occupation,
-            2 * degeneracy - occupation,
+        normals = (
+            [] if normals is None else normals
         )
 
+        indices = (
+            [] if indices is None else indices
+        )
+
+        phase = (
+            [] if phase is None else phase
+        )
+
+        attributes = (
+            {} if attributes is None else attributes
+        )
+
+        signature_data = {
+            "geometry_type": geometry_type,
+            "primitive_type": primitive_type,
+            "coordinate_unit": coordinate_unit,
+            "vertices": vertices,
+            "normals": normals,
+            "indices": indices,
+            "phase": phase,
+            "attributes": attributes,
+            "n": n,
+            "l": l,
+            "orbital_index": orbital_index,
+            "containment": containment,
+            "geometry_method": geometry_method,
+        }
+
+        signature = hashlib.sha256(
+            serialize(signature_data).encode("utf-8")
+        ).hexdigest()
+
+        if signature in self.signatures:
+            geometry_id = self.signatures[signature]
+
+            row = self.rows[geometry_id - 1]
+
+            if species_id not in row["species_ids"]:
+                row["species_ids"].append(species_id)
+
+            if reference is not None:
+                if reference not in row["references"]:
+                    row["references"].append(reference)
+
+            return geometry_id
+
+        geometry_id = len(self.rows) + 1
+
+        row = {
+            "geometry_id": geometry_id,
+            "geometry_type": geometry_type,
+            "species_ids": [species_id],
+            "n": n,
+            "l": l,
+            "orbital_index": orbital_index,
+            "primitive_type": primitive_type,
+            "coordinate_unit": coordinate_unit,
+            "vertex_count": len(vertices),
+            "index_count": (
+                sum(len(face) for face in indices)
+                if indices
+                else 0
+            ),
+            "vertices": vertices,
+            "normals": normals,
+            "indices": indices,
+            "phase": phase,
+            "attributes": attributes,
+            "references": (
+                [reference]
+                if reference is not None
+                else []
+            ),
+            "containment": containment,
+            "geometry_method": geometry_method,
+        }
+
+        self.rows.append(row)
+
+        self.signatures[signature] = geometry_id
+
+        return geometry_id
+
+    def register_mesh(
+        self,
+        species_id,
+        geometry_type,
+        mesh,
+        reference,
+        n=None,
+        l=None,
+        orbital_index=None,
+        coordinate_unit="angstrom",
+        geometry_method=None,
+    ):
+        if mesh is None:
+            return None
+
+        attributes = {
+            key: value
+            for key, value in mesh.items()
+            if key not in {
+                "vertices",
+                "normals",
+                "indices",
+                "phase",
+            }
+        }
+
+        return self.register(
+            species_id=species_id,
+            geometry_type=geometry_type,
+            primitive_type="triangles",
+            vertices=mesh["vertices"],
+            normals=mesh.get("normals", []),
+            indices=mesh["indices"],
+            phase=mesh.get("phase", []),
+            attributes=attributes,
+            reference=reference,
+            n=n,
+            l=l,
+            orbital_index=orbital_index,
+            containment=mesh.get(
+                "target_probability"
+            ),
+            coordinate_unit=coordinate_unit,
+            geometry_method=geometry_method,
+        )
+
+    def register_points(
+        self,
+        species_id,
+        geometry_type,
+        points,
+        reference,
+        attributes=None,
+        n=None,
+        l=None,
+        orbital_index=None,
+        containment=None,
+        geometry_method=None,
+    ):
+        if not points:
+            return None
+
+        return self.register(
+            species_id=species_id,
+            geometry_type=geometry_type,
+            primitive_type="points",
+            vertices=points,
+            attributes=attributes,
+            reference=reference,
+            n=n,
+            l=l,
+            orbital_index=orbital_index,
+            containment=containment,
+            geometry_method=geometry_method,
+        )
+
+    def validate(self, valid_species_ids):
+        for expected_id, row in enumerate(
+            self.rows,
+            start=1,
+        ):
+            geometry_id = row["geometry_id"]
+
+            if geometry_id != expected_id:
+                raise ValueError(
+                    "Identificador geométrico inválido."
+                )
+
+            if not set(row["species_ids"]).issubset(
+                valid_species_ids
+            ):
+                raise ValueError(
+                    f"Especie inválida: {geometry_id}"
+                )
+
+            vertices = np.asarray(
+                row["vertices"],
+                dtype=np.float64,
+            )
+
+            if vertices.ndim != 2:
+                raise ValueError(
+                    f"Vértices inválidos: {geometry_id}"
+                )
+
+            if vertices.shape[1] != 3:
+                raise ValueError(
+                    f"Dimensión inválida: {geometry_id}"
+                )
+
+            if not np.all(np.isfinite(vertices)):
+                raise ValueError(
+                    f"Coordenadas no finitas: {geometry_id}"
+                )
+
+            if len(vertices) != row["vertex_count"]:
+                raise ValueError(
+                    f"Conteo incorrecto: {geometry_id}"
+                )
+
+            if row["primitive_type"] == "triangles":
+                self.validate_triangles(row)
+
+            elif row["primitive_type"] == "points":
+                if row["indices"]:
+                    raise ValueError(
+                        f"Índices inesperados: {geometry_id}"
+                    )
+
+            else:
+                raise ValueError(
+                    f"Primitiva inválida: {geometry_id}"
+                )
+
+            for reference in row["references"]:
+                if reference["species_id"] not in (
+                    row["species_ids"]
+                ):
+                    raise ValueError(
+                        f"Referencia inválida: {geometry_id}"
+                    )
+
+    @staticmethod
+    def validate_triangles(row):
+        geometry_id = row["geometry_id"]
+
+        vertices = row["vertices"]
+
+        indices = np.asarray(
+            row["indices"],
+            dtype=np.int64,
+        )
+
+        if indices.ndim != 2:
+            raise ValueError(
+                f"Índices inválidos: {geometry_id}"
+            )
+
+        if indices.shape[1] != 3:
+            raise ValueError(
+                f"Triángulos inválidos: {geometry_id}"
+            )
+
+        if indices.min() < 0:
+            raise ValueError(
+                f"Índice negativo: {geometry_id}"
+            )
+
+        if indices.max() >= len(vertices):
+            raise ValueError(
+                f"Índice fuera de rango: {geometry_id}"
+            )
+
+        if indices.size != row["index_count"]:
+            raise ValueError(
+                f"Conteo de índices inválido: {geometry_id}"
+            )
+
+        normals = np.asarray(
+            row["normals"],
+            dtype=np.float64,
+        )
+
+        if normals.shape != (len(vertices), 3):
+            raise ValueError(
+                f"Normales inválidas: {geometry_id}"
+            )
+
+        if not np.all(np.isfinite(normals)):
+            raise ValueError(
+                f"Normales no finitas: {geometry_id}"
+            )
+
+        phase = row["phase"]
+
+        if phase:
+            if len(phase) != len(vertices):
+                raise ValueError(
+                    f"Fase inválida: {geometry_id}"
+                )
+
+            if not set(phase).issubset({-1, 1}):
+                raise ValueError(
+                    f"Valores de fase inválidos: {geometry_id}"
+                )
+
+
+def make_reference(
+    species_id,
+    representation,
+    scale=1.0,
+    n=None,
+    l=None,
+    orbital_index=None,
+    radius_type=None,
+):
     return {
-        "electron_configuration":
-            configuration_to_string(configuration),
-
-        "shell_count": len(occupied_shells),
-
-        "subshell_count": len(configuration),
-
-        "orbital_count": occupied_orbitals,
-
-        "unpaired_electrons": unpaired_electrons,
-
-        "electronic_state": (
-            "ground_state"
-            if electrons > 0
-            else "not_applicable"
-        ),
-
-        "electronic_spin": unpaired_electrons / 2.0,
-    }
-
-
-# ============================================================
-# 11. SÍMBOLO ATÓMICO
-# ============================================================
-
-def generate_symbol(symbol, A, charge):
-    """Genera el símbolo isotópico de la especie."""
-
-    isotope = str(A).translate(SUPERSCRIPT)
-
-    if charge == 0:
-
-        return isotope + symbol
-
-    magnitude = (
-        str(abs(charge))
-        if abs(charge) > 1
-        else ""
-    )
-
-    sign = "+" if charge > 0 else "-"
-
-    ionic_charge = (
-        magnitude + sign
-    ).translate(SUPERSCRIPT)
-
-    return isotope + symbol + ionic_charge
-
-
-# ============================================================
-# 12. CONSTRUCCIÓN DE UNA FILA
-# ============================================================
-
-def generate_species(species_id, Z, A, charge, common_name):
-
-    chemical_element = get_element(Z)
-
-    element_name = ELEMENT_NAMES[Z]
-
-    nuclear = get_nuclear_properties(Z, A)
-
-    electronic = get_electronic_properties(Z, charge)
-
-    charge_description = (
-        "neutro"
-        if charge == 0
-        else f"carga {charge:+d}"
-    )
-
-    species = {
         "species_id": species_id,
-
-        "name": (
-            f"{element_name}-{A} ({charge_description})"
-        ),
-
-        "common_name": common_name,
-
-        "symbol": generate_symbol(
-            chemical_element.symbol,
-            A,
-            charge,
-        ),
-
-        "atomic_number": Z,
-
-        "mass_number": A,
-
-        "charge": charge,
-
-        "protons": Z,
-
-        "neutrons": A - Z,
-
-        "electrons": Z - charge,
-
-        "neutral_isotope_mass":
-            nuclear["neutral_isotope_mass"],
-
-        "electron_configuration":
-            electronic["electron_configuration"],
-
-        "shell_count":
-            electronic["shell_count"],
-
-        "subshell_count":
-            electronic["subshell_count"],
-
-        "orbital_count":
-            electronic["orbital_count"],
-
-        "unpaired_electrons":
-            electronic["unpaired_electrons"],
-
-        "electronic_state":
-            electronic["electronic_state"],
-
-        "electronic_spin":
-            electronic["electronic_spin"],
-
-        "nuclear_state": "ground_state",
-
-        "nuclear_spin":
-            nuclear["nuclear_spin"],
-
-        "nuclear_stability":
-            nuclear["nuclear_stability"],
+        "representation": representation,
+        "scale": scale,
+        "n": n,
+        "l": l,
+        "orbital_index": orbital_index,
+        "radius_type": radius_type,
     }
 
-    return species
+
+def register_spheres(
+    registry,
+    species_id,
+    unit_sphere,
+    spheres,
+    representation,
+    n=None,
+    l=None,
+):
+    for radius_type, sphere in spheres.items():
+        if sphere is None:
+            continue
+
+        registry.register_mesh(
+            species_id=species_id,
+            geometry_type="unit_sphere",
+            mesh=unit_sphere,
+            reference=make_reference(
+                species_id=species_id,
+                representation=representation,
+                scale=sphere["radius"],
+                n=n,
+                l=l,
+                radius_type=radius_type,
+            ),
+            coordinate_unit="dimensionless",
+            geometry_method="shared_unit_sphere",
+        )
 
 
-# ============================================================
-# 13. CONSTRUCCIÓN DE LA TABLA
-# ============================================================
+def register_nuclear_geometry(
+    registry,
+    species,
+    unit_sphere,
+):
+    species_id = species["species_id"]
 
-def generate_dataset():
+    nuclear = species["nuclear_geometry"]
 
-    dataset = []
+    registry.register_mesh(
+        species_id=species_id,
+        geometry_type="unit_sphere",
+        mesh=unit_sphere,
+        reference=make_reference(
+            species_id=species_id,
+            representation="nuclear_surface",
+            scale=nuclear["surface"]["radius"],
+        ),
+        coordinate_unit="dimensionless",
+        geometry_method="shared_unit_sphere",
+    )
+
+    nucleons = nuclear["nucleons"]
+
+    registry.register_points(
+        species_id=species_id,
+        geometry_type="nucleons",
+        points=[
+            nucleon["position"]
+            for nucleon in nucleons
+        ],
+        attributes={
+            "particle_types": [
+                nucleon["type"]
+                for nucleon in nucleons
+            ],
+            "particle_ids": [
+                nucleon["particle_id"]
+                for nucleon in nucleons
+            ],
+        },
+        reference=make_reference(
+            species_id=species_id,
+            representation="nucleus",
+        ),
+        geometry_method=nuclear["position_model"],
+    )
+
+
+def generate_occupancy_slots(
+    capacity,
+    occupation,
+    radius,
+):
+    if capacity < 0:
+        raise ValueError("Capacidad negativa.")
+
+    if not 0 <= occupation <= capacity:
+        raise ValueError("Ocupación inválida.")
+
+    if capacity == 0:
+        return [], []
+
+    directions = model.fibonacci_directions(
+        capacity
+    )
+
+    positions = directions * radius
+
+    occupied = model.array_to_list(
+        positions[:occupation]
+    )
+
+    vacant = model.array_to_list(
+        positions[occupation:]
+    )
+
+    return occupied, vacant
+
+
+def register_occupancy_markers(
+    registry,
+    species_id,
+    occupied,
+    vacant,
+    representation,
+    n=None,
+    l=None,
+    orbital_index=None,
+):
+    reference = make_reference(
+        species_id=species_id,
+        representation=representation,
+        n=n,
+        l=l,
+        orbital_index=orbital_index,
+    )
+
+    registry.register_points(
+        species_id=species_id,
+        geometry_type="electron_markers",
+        points=occupied,
+        reference=reference,
+        n=n,
+        l=l,
+        orbital_index=orbital_index,
+        geometry_method="schematic_occupancy",
+    )
+
+    registry.register_points(
+        species_id=species_id,
+        geometry_type="vacancy_markers",
+        points=vacant,
+        reference=reference,
+        n=n,
+        l=l,
+        orbital_index=orbital_index,
+        geometry_method="schematic_occupancy",
+    )
+
+
+def register_shell_geometry(
+    registry,
+    species,
+    unit_sphere,
+):
+    species_id = species["species_id"]
+
+    for shell in species["shell_geometry"]:
+        n = shell["n"]
+
+        register_spheres(
+            registry=registry,
+            species_id=species_id,
+            unit_sphere=unit_sphere,
+            spheres=shell["spheres"],
+            representation="shell",
+            n=n,
+        )
+
+        capacity = sum(
+            2 * (2 * subshell["l"] + 1)
+            for subshell in species["subshell_geometry"]
+            if subshell["n"] == n
+        )
+
+        occupied, vacant = generate_occupancy_slots(
+            capacity=capacity,
+            occupation=shell["electrons"],
+            radius=shell["mean_radius"],
+        )
+
+        register_occupancy_markers(
+            registry=registry,
+            species_id=species_id,
+            occupied=occupied,
+            vacant=vacant,
+            representation="shell",
+            n=n,
+        )
+
+
+def register_subshell_geometry(
+    registry,
+    species,
+    unit_sphere,
+):
+    species_id = species["species_id"]
+
+    for subshell in species["subshell_geometry"]:
+        n = subshell["n"]
+        l = subshell["l"]
+
+        register_spheres(
+            registry=registry,
+            species_id=species_id,
+            unit_sphere=unit_sphere,
+            spheres=subshell["spheres"],
+            representation="subshell",
+            n=n,
+            l=l,
+        )
+
+        occupied, vacant = generate_occupancy_slots(
+            capacity=2 * (2 * l + 1),
+            occupation=subshell["electrons"],
+            radius=subshell["mean_radius"],
+        )
+
+        register_occupancy_markers(
+            registry=registry,
+            species_id=species_id,
+            occupied=occupied,
+            vacant=vacant,
+            representation="subshell",
+            n=n,
+            l=l,
+        )
+
+
+def generate_orbital_slots(orbital):
+    points = np.asarray(
+        orbital["probability_points"],
+        dtype=np.float64,
+    )
+
+    if len(points) == 0:
+        raise ValueError(
+            "Orbital sin puntos probabilísticos."
+        )
+
+    distances = np.linalg.norm(
+        points,
+        axis=1,
+    )
+
+    index = int(
+        np.argmin(
+            np.abs(
+                distances - orbital["mean_radius"]
+            )
+        )
+    )
+
+    first = points[index]
+    second = -first
+
+    slots = model.array_to_list(
+        [first, second]
+    )
+
+    occupation = orbital["electrons"]
+
+    if occupation not in (0, 1, 2):
+        raise ValueError(
+            "Ocupación orbital inválida."
+        )
+
+    return (
+        slots[:occupation],
+        slots[occupation:],
+    )
+
+
+def register_orbital_geometry(
+    registry,
+    species,
+):
+    species_id = species["species_id"]
+
+    for orbital in species["orbital_geometry"]:
+        n = orbital["n"]
+        l = orbital["l"]
+
+        orbital_index = orbital["orbital_index"]
+
+        registry.register_mesh(
+            species_id=species_id,
+            geometry_type="orbital_surface",
+            mesh=orbital["surface"],
+            reference=make_reference(
+                species_id=species_id,
+                representation="orbital",
+                n=n,
+                l=l,
+                orbital_index=orbital_index,
+            ),
+            n=n,
+            l=l,
+            orbital_index=orbital_index,
+            geometry_method=model.ELECTRONIC_METHOD,
+        )
+
+        registry.register_points(
+            species_id=species_id,
+            geometry_type="probability_cloud",
+            points=orbital["probability_points"],
+            reference=make_reference(
+                species_id=species_id,
+                representation="probability_cloud",
+                n=n,
+                l=l,
+                orbital_index=orbital_index,
+            ),
+            n=n,
+            l=l,
+            orbital_index=orbital_index,
+            containment=orbital["cloud_containment"],
+            geometry_method="orbital_probability_sampling",
+        )
+
+        occupied, vacant = generate_orbital_slots(
+            orbital
+        )
+
+        register_occupancy_markers(
+            registry=registry,
+            species_id=species_id,
+            occupied=occupied,
+            vacant=vacant,
+            representation="orbital",
+            n=n,
+            l=l,
+            orbital_index=orbital_index,
+        )
+
+
+def register_electronic_geometry(
+    registry,
+    species,
+    unit_sphere,
+):
+    species_id = species["species_id"]
+
+    electronic = species["electronic_geometry"]
+
+    register_spheres(
+        registry=registry,
+        species_id=species_id,
+        unit_sphere=unit_sphere,
+        spheres=electronic["spheres"],
+        representation="atomic_sphere",
+    )
+
+    registry.register_mesh(
+        species_id=species_id,
+        geometry_type="total_density_surface",
+        mesh=electronic["surface"],
+        reference=make_reference(
+            species_id=species_id,
+            representation="total_density",
+        ),
+        geometry_method=model.ELECTRONIC_METHOD,
+    )
+
+
+def register_species_geometry(
+    registry,
+    species,
+):
+    unit_sphere = species[
+        "electronic_geometry"
+    ]["shared_meshes"]["unit_sphere"]
+
+    register_nuclear_geometry(
+        registry,
+        species,
+        unit_sphere,
+    )
+
+    register_shell_geometry(
+        registry,
+        species,
+        unit_sphere,
+    )
+
+    register_subshell_geometry(
+        registry,
+        species,
+        unit_sphere,
+    )
+
+    register_orbital_geometry(
+        registry,
+        species,
+    )
+
+    register_electronic_geometry(
+        registry,
+        species,
+        unit_sphere,
+    )
+
+
+def validate_species_row(row):
+    if set(row) != set(SPECIES_COLUMNS):
+        raise ValueError(
+            "Esquema científico inválido."
+        )
+
+    Z = row["atomic_number"]
+    A = row["mass_number"]
+    charge = row["charge"]
+
+    electrons = row["electrons"]
+
+    if row["protons"] != Z:
+        raise ValueError(
+            "Número de protones incorrecto."
+        )
+
+    if row["neutrons"] != A - Z:
+        raise ValueError(
+            "Número de neutrones incorrecto."
+        )
+
+    if electrons != Z - charge:
+        raise ValueError(
+            "Número de electrones incorrecto."
+        )
+
+    for column in (
+        "shell_data",
+        "subshell_data",
+        "orbital_data",
+    ):
+        occupation = sum(
+            entry["electrons"]
+            for entry in row[column]
+        )
+
+        if occupation != electrons:
+            raise ValueError(
+                f"Ocupación inconsistente: {column}"
+            )
+
+        for entry in row[column]:
+            capacity = entry["capacity"]
+            occupied = entry["electrons"]
+            vacancies = entry["vacancies"]
+
+            if occupied + vacancies != capacity:
+                raise ValueError(
+                    f"Capacidad inconsistente: {column}"
+                )
+
+            if min(occupied, vacancies) < 0:
+                raise ValueError(
+                    f"Ocupación negativa: {column}"
+                )
+
+    for key, value in row.items():
+        if isinstance(value, float):
+            if not math.isfinite(value):
+                raise ValueError(
+                    f"Valor no finito: {key}"
+                )
+
+
+def validate_catalog(species_rows, registry):
+    if len(species_rows) != EXPECTED_SPECIES:
+        raise ValueError(
+            "Cantidad de especies incorrecta."
+        )
+
+    elements = {
+        row["atomic_number"]
+        for row in species_rows
+    }
+
+    if len(elements) != EXPECTED_ELEMENTS:
+        raise ValueError(
+            "Cantidad de elementos incorrecta."
+        )
+
+    species_ids = {
+        row["species_id"]
+        for row in species_rows
+    }
+
+    if len(species_ids) != len(species_rows):
+        raise ValueError(
+            "Identificadores de especie duplicados."
+        )
+
+    for row in species_rows:
+        validate_species_row(row)
+
+    registry.validate(species_ids)
+
+
+def write_csv(
+    path,
+    columns,
+    rows,
+    json_columns,
+):
+    with path.open(
+        "w",
+        encoding="utf-8-sig",
+        newline="",
+    ) as file:
+        writer = csv.DictWriter(
+            file,
+            fieldnames=columns,
+        )
+
+        writer.writeheader()
+
+        for source in rows:
+            row = source.copy()
+
+            for column in json_columns:
+                row[column] = serialize(
+                    row[column]
+                )
+
+            writer.writerow(row)
+
+
+def export_catalog(species_rows, registry):
+    OUTPUT_DIR.mkdir(
+        parents=True,
+        exist_ok=True,
+    )
+
+    species_temporary = SPECIES_PATH.with_suffix(
+        ".csv.tmp"
+    )
+
+    geometry_temporary = GEOMETRY_PATH.with_suffix(
+        ".csv.tmp"
+    )
+
+    try:
+        write_csv(
+            path=species_temporary,
+            columns=SPECIES_COLUMNS,
+            rows=species_rows,
+            json_columns=JSON_SPECIES_COLUMNS,
+        )
+
+        write_csv(
+            path=geometry_temporary,
+            columns=GEOMETRY_COLUMNS,
+            rows=registry.rows,
+            json_columns=JSON_GEOMETRY_COLUMNS,
+        )
+
+        species_temporary.replace(
+            SPECIES_PATH
+        )
+
+        geometry_temporary.replace(
+            GEOMETRY_PATH
+        )
+
+    except Exception:
+        species_temporary.unlink(
+            missing_ok=True
+        )
+
+        geometry_temporary.unlink(
+            missing_ok=True
+        )
+
+        raise
+
+
+def generate_catalog():
+    model.validate_catalog_definition()
+
+    registry = GeometryRegistry()
+
+    species_rows = []
+
+    statistics = model.create_statistics()
 
     for species_id, specification in enumerate(
-        SPECIES,
+        model.SPECIES,
         start=1,
     ):
-
         Z, A, charge, common_name = specification
 
-        species = generate_species(
+        print(
+            f"[{species_id:02d}/{EXPECTED_SPECIES}] "
+            f"Generando {common_name}...",
+            flush=True,
+        )
+
+        species = model.generate_species(
             species_id,
             Z,
             A,
@@ -700,240 +1296,221 @@ def generate_dataset():
             common_name,
         )
 
-        dataset.append(species)
+        model.validate_species(species)
+
+        model.update_statistics(
+            statistics,
+            species,
+        )
+
+        row = create_species_row(species)
+
+        validate_species_row(row)
+
+        species_rows.append(row)
+
+        register_species_geometry(
+            registry,
+            species,
+        )
 
         print(
-            f"[{species_id:02d}/{EXPECTED_SPECIES}] "
-            f"{species['symbol']} - {common_name}"
+            f"    Electrones: {row['electrons']} | "
+            f"Niveles: {row['shell_count']} | "
+            f"Subniveles: {row['subshell_count']} | "
+            f"Orbitales: {len(row['orbital_data'])}",
+            flush=True,
         )
 
-    return dataset
+    model.validate_statistics(statistics)
 
-
-# ============================================================
-# 14. VALIDACIÓN
-# ============================================================
-
-def validate_dataset(dataset):
-
-    if len(dataset) != EXPECTED_SPECIES:
-
-        raise ValueError(
-            f"Número de especies incorrecto: {len(dataset)}"
-        )
-
-    if len(COLUMNS) != EXPECTED_COLUMNS:
-
-        raise ValueError("Número de columnas incorrecto.")
-
-    identities = set()
-
-    elements = set()
-
-    for species in dataset:
-
-        symbol = species["symbol"]
-
-        if list(species.keys()) != COLUMNS:
-
-            raise ValueError(
-                f"Esquema incorrecto: {symbol}"
-            )
-
-        # No se permiten valores faltantes.
-
-        for column, value in species.items():
-
-            if value is None or value == "":
-
-                raise ValueError(
-                    f"Valor faltante: {symbol}, {column}"
-                )
-
-        Z = species["atomic_number"]
-
-        A = species["mass_number"]
-
-        charge = species["charge"]
-
-        protons = species["protons"]
-
-        neutrons = species["neutrons"]
-
-        electrons = species["electrons"]
-
-        if Z != protons:
-
-            raise ValueError(
-                f"Número atómico inconsistente: {symbol}"
-            )
-
-        if A != protons + neutrons:
-
-            raise ValueError(
-                f"Número másico inconsistente: {symbol}"
-            )
-
-        if charge != protons - electrons:
-
-            raise ValueError(
-                f"Carga inconsistente: {symbol}"
-            )
-
-        if min(protons, neutrons, electrons) < 0:
-
-            raise ValueError(
-                f"Composición inválida: {symbol}"
-            )
-
-        if species["neutral_isotope_mass"] <= 0:
-
-            raise ValueError(
-                f"Masa inválida: {symbol}"
-            )
-
-        if not (
-            0 <= species["unpaired_electrons"] <= electrons
-        ):
-
-            raise ValueError(
-                f"Ocupación electrónica inválida: {symbol}"
-            )
-
-        identity = (Z, A, charge)
-
-        if identity in identities:
-
-            raise ValueError(
-                f"Especie duplicada: {symbol}"
-            )
-
-        identities.add(identity)
-
-        elements.add(Z)
-
-    if len(elements) != EXPECTED_ELEMENTS:
-
-        raise ValueError(
-            "Número de elementos químicos incorrecto."
-        )
-
-    neutrals = sum(
-        species["charge"] == 0
-        for species in dataset
+    validate_catalog(
+        species_rows,
+        registry,
     )
 
-    cations = sum(
-        species["charge"] > 0
-        for species in dataset
+    export_catalog(
+        species_rows,
+        registry,
     )
 
-    anions = sum(
-        species["charge"] < 0
-        for species in dataset
+    return species_rows, registry, statistics
+
+
+def print_summary(
+    species_rows,
+    registry,
+    statistics,
+):
+    geometry_counts = {}
+
+    for row in registry.rows:
+        geometry_type = row["geometry_type"]
+
+        geometry_counts[geometry_type] = (
+            geometry_counts.get(geometry_type, 0) + 1
+        )
+
+    vertices = sum(
+        row["vertex_count"]
+        for row in registry.rows
     )
 
-    if (neutrals, cations, anions) != (40, 20, 10):
-
-        raise ValueError(
-            "Distribución de especies incorrecta."
-        )
-
-
-# ============================================================
-# 15. EXPORTACIÓN CSV
-# ============================================================
-
-def export_csv(dataset):
-
-    path = OUTPUT_DIR / "atomic_species.csv"
-
-    with path.open(
-        "w",
-        encoding="utf-8-sig",
-        newline="",
-    ) as file:
-
-        writer = csv.DictWriter(
-            file,
-            fieldnames=COLUMNS,
-        )
-
-        writer.writeheader()
-
-        writer.writerows(dataset)
-
-    return path
-
-
-# ============================================================
-# 16. EXPORTACIÓN JSON
-# ============================================================
-
-def export_json(dataset):
-
-    path = OUTPUT_DIR / "atomic_species.json"
-
-    with path.open(
-        "w",
-        encoding="utf-8",
-    ) as file:
-
-        json.dump(
-            dataset,
-            file,
-            indent=4,
-            ensure_ascii=False,
-            allow_nan=False,
-        )
-
-    return path
-
-
-# ============================================================
-# 17. FUNCIÓN PRINCIPAL
-# ============================================================
-
-def main():
-
-    print("=" * 60)
-    print("ATOMIC SPECIES DATABASE")
-    print("=" * 60)
-
-    dataset = generate_dataset()
-
-    validate_dataset(dataset)
-
-    OUTPUT_DIR.mkdir(
-        parents=True,
-        exist_ok=True,
+    triangles = sum(
+        row["index_count"] // 3
+        for row in registry.rows
+        if row["primitive_type"] == "triangles"
     )
 
-    csv_path = export_csv(dataset)
+    references = sum(
+        len(row["references"])
+        for row in registry.rows
+    )
 
-    json_path = export_json(dataset)
+    species_size = (
+        SPECIES_PATH.stat().st_size / 1024 ** 2
+    )
+
+    geometry_size = (
+        GEOMETRY_PATH.stat().st_size / 1024 ** 2
+    )
 
     print()
-    print("=" * 60)
-    print("RESULTADOS")
-    print("=" * 60)
+    print("=" * 76)
+    print("CATÁLOGO CIENTÍFICO")
+    print("=" * 76)
 
-    print(f"Especies atómicas:    {len(dataset)}")
-    print(f"Elementos químicos:   {EXPECTED_ELEMENTS}")
-    print(f"Columnas:             {len(COLUMNS)}")
-    print(f"Especies neutras:     40")
-    print(f"Cationes:             20")
-    print(f"Aniones:              10")
-    print(f"Valores faltantes:    0")
+    print(
+        f"Especies atómicas:      "
+        f"{len(species_rows)}"
+    )
 
-    print("-" * 60)
+    print(
+        f"Elementos químicos:     "
+        f"{len(statistics['elements'])}"
+    )
 
-    print(f"CSV:  {csv_path}")
-    print(f"JSON: {json_path}")
+    print(
+        f"Columnas científicas:   "
+        f"{len(SPECIES_COLUMNS)}"
+    )
 
-    print("=" * 60)
+    print(
+        f"Electrones:             "
+        f"{statistics['electrons']}"
+    )
+
+    print(
+        f"Niveles electrónicos:   "
+        f"{statistics['shells']}"
+    )
+
+    print(
+        f"Subniveles electrónicos:"
+        f" {statistics['subshells']}"
+    )
+
+    print(
+        f"Orbitales espaciales:   "
+        f"{statistics['orbitals']}"
+    )
+
+    print()
+    print("=" * 76)
+    print("CATÁLOGO GEOMÉTRICO")
+    print("=" * 76)
+
+    print(
+        f"Recursos únicos:        "
+        f"{len(registry.rows)}"
+    )
+
+    print(
+        f"Columnas geométricas:   "
+        f"{len(GEOMETRY_COLUMNS)}"
+    )
+
+    print(
+        f"Referencias:            "
+        f"{references}"
+    )
+
+    print(
+        f"Vértices almacenados:   "
+        f"{vertices}"
+    )
+
+    print(
+        f"Triángulos almacenados: "
+        f"{triangles}"
+    )
+
+    print()
+
+    for geometry_type, count in sorted(
+        geometry_counts.items()
+    ):
+        print(
+            f"{geometry_type:<30} {count:>8}"
+        )
+
+    print()
+    print("=" * 76)
+    print("VALIDACIÓN CIENTÍFICA")
+    print("=" * 76)
+
+    print(
+        f"Error volumétrico máximo: "
+        f"{statistics['maximum_integral_error'] * 100:.4f} %"
+    )
+
+    print(
+        f"Tolerancia volumétrica:   "
+        f"{model.VOLUME_TOLERANCE * 100:.4f} %"
+    )
+
+    print()
+    print("=" * 76)
+    print("ARCHIVOS GENERADOS")
+    print("=" * 76)
+
+    print(
+        f"atomic_species.csv:  "
+        f"{species_size:.4f} MiB"
+    )
+
+    print(
+        f"atomic_geometry.csv: "
+        f"{geometry_size:.4f} MiB"
+    )
+
+    print(
+        f"Total:               "
+        f"{species_size + geometry_size:.4f} MiB"
+    )
+
+    print()
+    print(f"Directorio: {OUTPUT_DIR}")
+
+    print("=" * 76)
+
+
+def main():
+    print("=" * 76)
+    print("PROTEIN - ATOMIC DATABASE")
+    print("SCIENTIFIC AND GEOMETRIC PREPROCESSING")
+    print("=" * 76)
+
+    species_rows, registry, statistics = (
+        generate_catalog()
+    )
+
+    print_summary(
+        species_rows,
+        registry,
+        statistics,
+    )
 
 
 if __name__ == "__main__":
-
     main()

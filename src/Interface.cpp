@@ -109,8 +109,13 @@ bool Interface::initialize()
         mainPanel.getGridVisibility()
     );
 
+    visualizationSettings.load(
+        mainPanel.getAtomicRenderSettings()
+    );
+
     return true;
 }
+
 
 bool Interface::isValidFramebuffer(
     int width,
@@ -233,17 +238,29 @@ Control Interface::detectControl(
             );
         }
 
-        return atomSettings.detectControl(
-            layout.side,
-            tools.selected,
-            mouseX,
-            mouseY
-        );
+        if (tools.selected == Tool::Visualization)
+        {
+            return visualizationSettings.detectControl(
+                layout.side,
+                mouseX,
+                mouseY
+            );
+        }
+
+        if (tools.selected == Tool::AddAtom ||
+            tools.selected == Tool::EditAtom)
+        {
+            return atomSettings.detectControl(
+                layout.side,
+                tools.selected,
+                mouseX,
+                mouseY
+            );
+        }
     }
 
     return Control::None;
 }
-
 void Interface::clearFocus()
 {
     gridSettings.clearFocus();
@@ -311,7 +328,6 @@ void Interface::deleteSelected()
 
     synchronizeSelection();
 }
-
 void Interface::activateControl(Control control)
 {
     switch (control)
@@ -417,6 +433,67 @@ void Interface::activateControl(Control control)
 
             break;
 
+        case Control::VisualizationTool:
+
+            clearFocus();
+
+            tools.selectVisualization();
+
+            visualizationSettings.load(
+                mainPanel.getAtomicRenderSettings()
+            );
+
+            sidePanel.expand();
+
+            break;
+
+        case Control::VisualAtomicSphere:
+        case Control::VisualShells:
+        case Control::VisualSubshells:
+        case Control::VisualOrbitals:
+        case Control::VisualProbabilityCloud:
+        case Control::VisualTotalDensity:
+
+        case Control::VisualRadiusMean:
+        case Control::VisualRadius90:
+        case Control::VisualRadius95:
+        case Control::VisualRadius99:
+        case Control::VisualRadiusCovalent:
+        case Control::VisualRadiusVanDerWaals:
+
+        case Control::VisualShowNucleus:
+        case Control::VisualShowElectronMarkers:
+        case Control::VisualShowVacantOrbitals:
+        case Control::VisualShowSelection:
+
+        case Control::VisualNuclearScaleDecrease:
+        case Control::VisualNuclearScaleIncrease:
+
+        case Control::VisualSurfaceOpacityDecrease:
+        case Control::VisualSurfaceOpacityIncrease:
+
+        case Control::VisualCloudOpacityDecrease:
+        case Control::VisualCloudOpacityIncrease:
+
+        case Control::VisualPointSizeDecrease:
+        case Control::VisualPointSizeIncrease:
+
+        case Control::VisualReset:
+
+            if (tools.selected == Tool::Visualization &&
+                visualizationSettings.activate(control))
+            {
+                mainPanel.setAtomicRenderSettings(
+                    visualizationSettings.getSettings()
+                );
+
+                visualizationSettings.load(
+                    mainPanel.getAtomicRenderSettings()
+                );
+            }
+
+            break;
+
         case Control::SceneDelete:
 
             deleteSelected();
@@ -459,7 +536,6 @@ void Interface::activateControl(Control control)
             break;
     }
 }
-
 void Interface::applyGridSettings()
 {
     GridDimensions dimensions;
@@ -992,7 +1068,7 @@ void Interface::keyCallback(
     if (key == GLFW_KEY_DELETE)
         self->deleteSelected();
 }
-
+ 
 void Interface::render(
     int framebufferWidth,
     int framebufferHeight
@@ -1011,7 +1087,12 @@ void Interface::render(
 
     glDisable(GL_SCISSOR_TEST);
 
-    glClearColor(0.25f, 0.25f, 0.25f, 1.0f);
+    glClearColor(
+        0.25f,
+        0.25f,
+        0.25f,
+        1.0f
+    );
 
     glClear(GL_COLOR_BUFFER_BIT);
 
@@ -1041,6 +1122,7 @@ void Interface::render(
         tools,
         gridSettings,
         atomSettings,
+        visualizationSettings,
         mainPanel.getScene(),
         textRenderer,
         framebufferWidth,

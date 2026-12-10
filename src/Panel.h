@@ -51,6 +51,7 @@ enum class Control
 
     AtomsTool,
     AddAtomTool,
+    VisualizationTool,
 
     AtomPrevious,
     AtomNext,
@@ -64,7 +65,40 @@ enum class Control
     AtomApply,
 
     SceneRow,
-    SceneDelete
+    SceneDelete,
+
+    VisualAtomicSphere,
+    VisualShells,
+    VisualSubshells,
+    VisualOrbitals,
+    VisualProbabilityCloud,
+    VisualTotalDensity,
+
+    VisualRadiusMean,
+    VisualRadius90,
+    VisualRadius95,
+    VisualRadius99,
+    VisualRadiusCovalent,
+    VisualRadiusVanDerWaals,
+
+    VisualShowNucleus,
+    VisualShowElectronMarkers,
+    VisualShowVacantOrbitals,
+    VisualShowSelection,
+
+    VisualNuclearScaleDecrease,
+    VisualNuclearScaleIncrease,
+
+    VisualSurfaceOpacityDecrease,
+    VisualSurfaceOpacityIncrease,
+
+    VisualCloudOpacityDecrease,
+    VisualCloudOpacityIncrease,
+
+    VisualPointSizeDecrease,
+    VisualPointSizeIncrease,
+
+    VisualReset
 };
 
 struct Rect

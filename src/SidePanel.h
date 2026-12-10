@@ -4,6 +4,7 @@
 #include "ToolState.h"
 #include "GridSettings.h"
 #include "AtomSettings.h"
+#include "VisualizationSettings.h"
 #include "AtomicScene.h"
 #include "TextRenderer.h"
 
@@ -41,6 +42,7 @@ public:
         const ToolState& tools,
         const GridSettings& gridSettings,
         const AtomSettings& atomSettings,
+        const VisualizationSettings& visualizationSettings,
         const AtomicScene& scene,
         const TextRenderer& text,
         int framebufferWidth,

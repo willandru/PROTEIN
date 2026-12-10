@@ -40,6 +40,13 @@ public:
         const GridVisibility& visibility
     );
 
+    const AtomicRenderSettings&
+        getAtomicRenderSettings() const;
+
+    void setAtomicRenderSettings(
+        const AtomicRenderSettings& settings
+    );
+
     bool addAtom(
         int speciesId,
         const glm::dvec3& position
