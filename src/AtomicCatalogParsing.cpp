@@ -55,17 +55,22 @@ namespace
         stream.imbue(std::locale::classic());
 
         double result = 0.0;
+
         stream >> std::noskipws >> result;
 
         require(
-            !stream.fail() && stream.eof() && std::isfinite(result),
+            !stream.fail() &&
+            stream.eof() &&
+            std::isfinite(result),
             "Invalid numeric value"
         );
 
         return result;
     }
 
-    std::optional<double> parseOptionalDouble(const std::string& value)
+    std::optional<double> parseOptionalDouble(
+        const std::string& value
+    )
     {
         if (value.empty())
             return std::nullopt;
@@ -73,7 +78,9 @@ namespace
         return parseDouble(value);
     }
 
-    std::optional<int> parseOptionalInteger(const std::string& value)
+    std::optional<int> parseOptionalInteger(
+        const std::string& value
+    )
     {
         if (value.empty())
             return std::nullopt;
@@ -123,7 +130,10 @@ namespace
 
     std::size_t jsonIndex(const Json& value)
     {
-        require(value.is_number_integer(), "Expected nonnegative index");
+        require(
+            value.is_number_integer(),
+            "Expected nonnegative index"
+        );
 
         if (value.is_number_unsigned())
         {
@@ -187,7 +197,10 @@ namespace
     }
 
     template<typename T, typename Parser>
-    std::vector<T> parseArray(const Json& object, Parser parser)
+    std::vector<T> parseArray(
+        const Json& object,
+        Parser parser
+    )
     {
         require(object.is_array(), "Expected JSON array");
 
@@ -210,7 +223,11 @@ namespace
             parseJSON(serialized),
             [&](const Json& value)
             {
-                require(value.is_object(), "Invalid JSON array member");
+                require(
+                    value.is_object(),
+                    "Invalid JSON array member"
+                );
+
                 return parser(value);
             }
         );
@@ -222,10 +239,34 @@ namespace
 
     AtomicRadii parseRadii(const Json& object)
     {
+        require(object.is_object(), "Invalid radii object");
+
+        const std::array<const char*, 5> keys =
+        {
+            "mean", "rms", "r90", "r95", "r99"
+        };
+
+        std::size_t nullCount = 0;
+
+        for (const char* key : keys)
+        {
+            if (object.at(key).is_null())
+                ++nullCount;
+        }
+
+        require(
+            nullCount == 0 || nullCount == keys.size(),
+            "Incomplete electronic radii"
+        );
+
+        if (nullCount == keys.size())
+            return AtomicRadii{};
+
         AtomicRadii radii;
 
         radii.mean = jsonDouble(object.at("mean"));
         radii.rms = jsonDouble(object.at("rms"));
+
         radii.r90 = jsonDouble(object.at("r90"));
         radii.r95 = jsonDouble(object.at("r95"));
         radii.r99 = jsonDouble(object.at("r99"));
@@ -289,16 +330,21 @@ namespace
     {
         const int phase = jsonInteger(value);
 
-        require(phase >= -1 && phase <= 1, "Invalid orbital phase");
+        require(
+            phase >= -1 && phase <= 1,
+            "Invalid orbital phase"
+        );
 
         return phase;
     }
 
     // ========================================================
-    // Geometry structures
+    // Geometry identifiers
     // ========================================================
 
-    AtomicGeometryType parseGeometryType(const std::string& value)
+    AtomicGeometryType parseGeometryType(
+        const std::string& value
+    )
     {
         if (value == "sphere")
             return AtomicGeometryType::Sphere;
@@ -318,10 +364,17 @@ namespace
         if (value == "total_density")
             return AtomicGeometryType::TotalDensity;
 
-        throw std::runtime_error("Unknown geometry type: " + value);
+        if (value == "atomic_fields")
+            return AtomicGeometryType::AtomicFields;
+
+        throw std::runtime_error(
+            "Unknown geometry type: " + value
+        );
     }
 
-    AtomicGeometryPrimitive parsePrimitive(const std::string& value)
+    AtomicGeometryPrimitive parsePrimitive(
+        const std::string& value
+    )
     {
         if (value == "analytic_sphere")
             return AtomicGeometryPrimitive::AnalyticSphere;
@@ -341,7 +394,12 @@ namespace
         if (value == "triangles")
             return AtomicGeometryPrimitive::Triangles;
 
-        throw std::runtime_error("Unknown geometry primitive: " + value);
+        if (value == "radial_harmonics")
+            return AtomicGeometryPrimitive::RadialHarmonics;
+
+        throw std::runtime_error(
+            "Unknown geometry primitive: " + value
+        );
     }
 
     AtomicParticleType parseParticleType(const Json& object)
@@ -354,10 +412,14 @@ namespace
         if (value == "neutron")
             return AtomicParticleType::Neutron;
 
-        throw std::runtime_error("Unknown nuclear particle: " + value);
+        throw std::runtime_error(
+            "Unknown nuclear particle: " + value
+        );
     }
 
-    AtomicAnalyticSurface parseAnalyticSurface(const Json& object)
+    AtomicAnalyticSurface parseAnalyticSurface(
+        const Json& object
+    )
     {
         AtomicAnalyticSurface surface;
 
@@ -370,76 +432,218 @@ namespace
         return surface;
     }
 
-    AtomicGeometryParameters parseParameters(const Json& object)
+    // ========================================================
+    // Compact scalar fields
+    // ========================================================
+
+    AtomicRadialProfile parseRadialProfile(
+        const Json& object
+    )
     {
-        require(object.is_object(), "Invalid geometry parameters");
+        require(
+            object.is_object(),
+            "Invalid radial profile"
+        );
 
-        AtomicGeometryParameters parameters;
+        AtomicRadialProfile profile;
 
-        parameters.sphere_id =
+        profile.l = jsonInteger(object.at("l"));
+        profile.m = jsonInteger(object.at("m"));
+
+        profile.radius = parseArray<double>(
+            object.at("radius"),
+            jsonDouble
+        );
+
+        profile.values = parseArray<double>(
+            object.at("values"),
+            jsonDouble
+        );
+
+        profile.reference_samples =
+            jsonIndex(object.at("reference_samples"));
+
+        profile.stored_samples =
+            jsonIndex(object.at("stored_samples"));
+
+        profile.maximum_normalized_error =
+            jsonDouble(object.at("maximum_normalized_error"));
+
+        profile.maximum_absolute_error =
+            jsonDouble(object.at("maximum_absolute_error"));
+
+        return profile;
+    }
+
+    AtomicFieldParameters parseFieldParameters(
+        const Json& object
+    )
+    {
+        AtomicFieldParameters fields;
+
+        fields.coordinate_system =
+            object.at("coordinate_system").get<std::string>();
+
+        fields.density_unit =
+            object.at("density_unit").get<std::string>();
+
+        fields.potential_unit =
+            object.at("potential_unit").get<std::string>();
+
+        fields.harmonic_basis =
+            object.at("harmonic_basis").get<std::string>();
+
+        fields.interpolation =
+            object.at("interpolation").get<std::string>();
+
+        fields.nuclear_model =
+            object.at("nuclear_model").get<std::string>();
+
+        fields.extent =
+            jsonDouble(object.at("extent"));
+
+        fields.spherical =
+            object.at("spherical").get<bool>();
+
+        fields.protons =
+            jsonInteger(object.at("protons"));
+
+        fields.electrons =
+            jsonInteger(object.at("electrons"));
+
+        fields.net_charge =
+            jsonInteger(object.at("net_charge"));
+
+        fields.coulomb_constant =
+            jsonDouble(object.at("coulomb_constant"));
+
+        fields.relative_tolerance =
+            jsonDouble(object.at("relative_tolerance"));
+
+        fields.absolute_peak_tolerance =
+            jsonDouble(object.at("absolute_peak_tolerance"));
+
+        fields.density_terms = parseArray<AtomicRadialProfile>(
+            object.at("density_terms"),
+            parseRadialProfile
+        );
+
+        fields.electronic_potential_terms =
+            parseArray<AtomicRadialProfile>(
+                object.at("electronic_potential_terms"),
+                parseRadialProfile
+            );
+
+        return fields;
+    }
+
+    // ========================================================
+    // Geometry parameters
+    // ========================================================
+
+    AtomicGeometryParameters parseParameters(
+        const Json& object,
+        AtomicGeometryPrimitive primitive
+    )
+    {
+        require(
+            object.is_object(),
+            "Invalid geometry parameters"
+        );
+
+        AtomicGeometryParameters p;
+
+        p.sphere_id =
             optionalJSON<int>(object, "sphere_id", jsonInteger);
 
-        parameters.geometry_id =
+        p.geometry_id =
             optionalJSON<int>(object, "geometry_id", jsonInteger);
 
-        parameters.radius =
+        p.radius =
             optionalJSON<double>(object, "radius", jsonDouble);
 
-        parameters.containment =
+        p.containment =
             optionalJSON<double>(object, "containment", jsonDouble);
 
-        parameters.integration_error =
-            optionalJSON<double>(object, "integration_error", jsonDouble);
+        p.target_containment =
+            optionalJSON<double>(
+                object, "target_containment", jsonDouble
+            );
 
-        parameters.geometric_error =
-            optionalJSON<double>(object, "geometric_error", jsonDouble);
+        p.integration_error =
+            optionalJSON<double>(
+                object, "integration_error", jsonDouble
+            );
 
-        parameters.reduction =
+        p.geometric_error =
+            optionalJSON<double>(
+                object, "geometric_error", jsonDouble
+            );
+
+        p.reduction =
             optionalJSON<double>(object, "reduction", jsonDouble);
 
-        parameters.original_triangles =
+        p.original_triangles =
             optionalJSON<std::size_t>(
                 object, "original_triangles", jsonIndex
             );
 
-        parameters.stored_triangles =
+        p.stored_triangles =
             optionalJSON<std::size_t>(
                 object, "stored_triangles", jsonIndex
             );
 
-        parameters.capacity =
+        p.capacity =
             optionalJSON<int>(object, "capacity", jsonInteger);
 
+        p.points_per_electron =
+            optionalJSON<std::size_t>(
+                object, "points_per_electron", jsonIndex
+            );
+
+        p.maximum_points =
+            optionalJSON<std::size_t>(
+                object, "maximum_points", jsonIndex
+            );
+
         if (object.contains("scale"))
-            parameters.scale = jsonDouble(object.at("scale"));
+            p.scale = jsonDouble(object.at("scale"));
 
         if (object.contains("rotation"))
-            parameters.rotation = parseRotation(object.at("rotation"));
+            p.rotation = parseRotation(object.at("rotation"));
 
         if (object.contains("use_phase"))
-            parameters.use_phase = object.at("use_phase").get<bool>();
+            p.use_phase = object.at("use_phase").get<bool>();
+
+        if (object.contains("schematic"))
+            p.schematic = object.at("schematic").get<bool>();
 
         if (object.contains("coordinate_system"))
         {
-            parameters.coordinate_system =
+            p.coordinate_system =
                 object.at("coordinate_system").get<std::string>();
         }
 
         if (object.contains("surfaces"))
         {
-            parameters.surfaces = parseArray<AtomicAnalyticSurface>(
-                object.at("surfaces"), parseAnalyticSurface
+            p.surfaces = parseArray<AtomicAnalyticSurface>(
+                object.at("surfaces"),
+                parseAnalyticSurface
             );
         }
 
         if (object.contains("particle_types"))
         {
-            parameters.particle_types = parseArray<AtomicParticleType>(
-                object.at("particle_types"), parseParticleType
+            p.particle_types = parseArray<AtomicParticleType>(
+                object.at("particle_types"),
+                parseParticleType
             );
         }
 
-        return parameters;
+        if (primitive == AtomicGeometryPrimitive::RadialHarmonics)
+            p.fields = parseFieldParameters(object);
+
+        return p;
     }
 
     // ========================================================
@@ -461,9 +665,23 @@ namespace
         orbital.rotation = parseRotation(object.at("rotation"));
         orbital.radii = parseRadii(object.at("radii"));
 
-        orbital.surface_id = jsonInteger(object.at("surface_id"));
-        orbital.cloud_id = jsonInteger(object.at("cloud_id"));
-        orbital.markers_id = jsonInteger(object.at("markers_id"));
+        orbital.radial_nodes =
+            jsonInteger(object.at("radial_nodes"));
+
+        orbital.angular_nodes =
+            jsonInteger(object.at("angular_nodes"));
+
+        orbital.surface_id =
+            jsonInteger(object.at("surface_id"));
+
+        orbital.cloud_id =
+            jsonInteger(object.at("cloud_id"));
+
+        orbital.cloud_points =
+            jsonIndex(object.at("cloud_points"));
+
+        orbital.markers_id =
+            jsonInteger(object.at("markers_id"));
 
         return orbital;
     }
@@ -476,12 +694,18 @@ namespace
         subshell.l = jsonInteger(object.at("l"));
 
         subshell.type = object.at("type").get<std::string>();
-        subshell.electrons = jsonInteger(object.at("electrons"));
+
+        subshell.electrons =
+            jsonInteger(object.at("electrons"));
+
+        subshell.electron_capacity =
+            jsonInteger(object.at("capacity"));
 
         subshell.radii = parseRadii(object.at("radii"));
 
         subshell.orbital_indices = parseArray<std::size_t>(
-            object.at("orbital_indices"), jsonIndex
+            object.at("orbital_indices"),
+            jsonIndex
         );
 
         return subshell;
@@ -492,12 +716,26 @@ namespace
         AtomicShell shell;
 
         shell.n = jsonInteger(object.at("n"));
-        shell.electrons = jsonInteger(object.at("electrons"));
+
+        shell.electrons =
+            jsonInteger(object.at("electrons"));
+
+        shell.electron_capacity =
+            jsonInteger(object.at("capacity"));
+
+        shell.outermost_occupied =
+            object.at("outermost_occupied").get<bool>();
 
         shell.radii = parseRadii(object.at("radii"));
 
         shell.subshell_indices = parseArray<std::size_t>(
-            object.at("subshell_indices"), jsonIndex
+            object.at("subshell_indices"),
+            jsonIndex
+        );
+
+        shell.orbital_indices = parseArray<std::size_t>(
+            object.at("orbital_indices"),
+            jsonIndex
         );
 
         return shell;
@@ -562,13 +800,15 @@ namespace
             normalizeLine(line);
 
             require(
-                parseLine(line, fields) && validateHeader(fields),
+                parseLine(line, fields) &&
+                validateHeader(fields),
                 "Invalid " + catalogName + " header"
             );
 
             while (std::getline(file, line))
             {
                 ++lineNumber;
+
                 normalizeLine(line);
 
                 if (line.empty())
@@ -579,11 +819,17 @@ namespace
                     "Malformed CSV row"
                 );
 
+                require(
+                    fields.size() == columnCount,
+                    "Invalid CSV column count"
+                );
+
                 Record record = parseRecord(fields);
 
                 require(
                     index.emplace(
-                        getId(record), records.size()
+                        getId(record),
+                        records.size()
                     ).second,
                     "Duplicate record ID"
                 );
@@ -624,6 +870,7 @@ bool AtomicCatalog::parseCSVLine(
     fields.clear();
 
     std::string field;
+
     bool quoted = false;
     bool closed = false;
 
@@ -657,6 +904,7 @@ bool AtomicCatalog::parseCSVLine(
         {
             fields.push_back(std::move(field));
             field.clear();
+
             closed = false;
         }
         else if (c == '"')
@@ -683,6 +931,10 @@ bool AtomicCatalog::parseCSVLine(
     return true;
 }
 
+// ============================================================
+// CSV headers
+// ============================================================
+
 bool AtomicCatalog::validateSpeciesHeader(
     const std::vector<std::string>& fields
 )
@@ -694,22 +946,28 @@ bool AtomicCatalog::validateSpeciesHeader(
         "species_id",
         "name",
         "symbol",
+        "element_symbol",
         "protons",
         "neutrons",
         "electrons",
         "nuclear_radius",
-        "atomic_radius",
+        "atomic_radii",
         "covalent_radius",
         "vdw_radius",
         "shells",
         "subshells",
         "orbitals",
         "nuclear_geometry_id",
-        "density_geometry_id"
+        "density_geometry_id",
+        "fields_geometry_id"
     };
 
     return fields.size() == expected.size() &&
-           std::equal(fields.begin(), fields.end(), expected.begin());
+           std::equal(
+               fields.begin(),
+               fields.end(),
+               expected.begin()
+           );
 }
 
 bool AtomicCatalog::validateGeometryHeader(
@@ -732,7 +990,11 @@ bool AtomicCatalog::validateGeometryHeader(
     };
 
     return fields.size() == expected.size() &&
-           std::equal(fields.begin(), fields.end(), expected.begin());
+           std::equal(
+               fields.begin(),
+               fields.end(),
+               expected.begin()
+           );
 }
 
 // ============================================================
@@ -751,29 +1013,54 @@ AtomicSpecies AtomicCatalog::parseSpecies(
     AtomicSpecies atom;
 
     atom.species_id = parseInteger(fields[0]);
+
     atom.name = fields[1];
     atom.symbol = fields[2];
+    atom.element_symbol = fields[3];
 
-    atom.protons = parseInteger(fields[3]);
-    atom.neutrons = parseInteger(fields[4]);
-    atom.electrons = parseInteger(fields[5]);
+    atom.protons = parseInteger(fields[4]);
+    atom.neutrons = parseInteger(fields[5]);
+    atom.electrons = parseInteger(fields[6]);
 
-    atom.nuclear_radius = parseDouble(fields[6]);
-    atom.atomic_radius = parseOptionalDouble(fields[7]);
-    atom.covalent_radius = parseOptionalDouble(fields[8]);
-    atom.vdw_radius = parseOptionalDouble(fields[9]);
+    atom.nuclear_radius = parseDouble(fields[7]);
 
-    atom.shells =
-        parseObjectArray<AtomicShell>(fields[10], parseShell);
+    atom.atomic_radii = parseRadii(
+        parseJSON(fields[8])
+    );
 
-    atom.subshells =
-        parseObjectArray<AtomicSubshell>(fields[11], parseSubshell);
+    // Compatibility with the previous renderer.
+    if (atom.atomic_radii.hasValues())
+        atom.atomic_radius = atom.atomic_radii.r95;
 
-    atom.orbitals =
-        parseObjectArray<AtomicOrbital>(fields[12], parseOrbital);
+    atom.covalent_radius =
+        parseOptionalDouble(fields[9]);
 
-    atom.nuclear_geometry_id = parseInteger(fields[13]);
-    atom.density_geometry_id = parseOptionalInteger(fields[14]);
+    atom.vdw_radius =
+        parseOptionalDouble(fields[10]);
+
+    atom.shells = parseObjectArray<AtomicShell>(
+        fields[11],
+        parseShell
+    );
+
+    atom.subshells = parseObjectArray<AtomicSubshell>(
+        fields[12],
+        parseSubshell
+    );
+
+    atom.orbitals = parseObjectArray<AtomicOrbital>(
+        fields[13],
+        parseOrbital
+    );
+
+    atom.nuclear_geometry_id =
+        parseInteger(fields[14]);
+
+    atom.density_geometry_id =
+        parseOptionalInteger(fields[15]);
+
+    atom.fields_geometry_id =
+        parseInteger(fields[16]);
 
     return atom;
 }
@@ -795,22 +1082,29 @@ AtomicGeometryResource AtomicCatalog::parseGeometry(
     resource.type = parseGeometryType(fields[2]);
     resource.primitive = parsePrimitive(fields[3]);
 
-    resource.parameters = parseParameters(parseJSON(fields[4]));
+    resource.parameters = parseParameters(
+        parseJSON(fields[4]),
+        resource.primitive
+    );
 
     resource.vertices = parseArray<AtomicVector>(
-        parseJSON(fields[5]), parseVector
+        parseJSON(fields[5]),
+        parseVector
     );
 
     resource.normals = parseArray<AtomicVector>(
-        parseJSON(fields[6]), parseVector
+        parseJSON(fields[6]),
+        parseVector
     );
 
     resource.indices = parseArray<AtomicTriangle>(
-        parseJSON(fields[7]), parseTriangle
+        parseJSON(fields[7]),
+        parseTriangle
     );
 
     resource.phase = parseArray<int>(
-        parseJSON(fields[8]), parsePhaseValue
+        parseJSON(fields[8]),
+        parsePhaseValue
     );
 
     return resource;
@@ -820,7 +1114,9 @@ AtomicGeometryResource AtomicCatalog::parseGeometry(
 // Catalog file loading
 // ============================================================
 
-void AtomicCatalog::loadSpeciesFile(const std::string& filePath)
+void AtomicCatalog::loadSpeciesFile(
+    const std::string& filePath
+)
 {
     loadCSV(
         filePath,
@@ -838,7 +1134,9 @@ void AtomicCatalog::loadSpeciesFile(const std::string& filePath)
     );
 }
 
-void AtomicCatalog::loadGeometryFile(const std::string& filePath)
+void AtomicCatalog::loadGeometryFile(
+    const std::string& filePath
+)
 {
     loadCSV(
         filePath,

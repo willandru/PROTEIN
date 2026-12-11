@@ -1,21 +1,22 @@
-from functools import lru_cache
 import math
 
-from mendeleev import element
+from atomic_electronic import (
+    SUBSHELL_LETTERS,
+    ORBITAL_NAMES,
+    get_element,
+    get_configuration,
+    effective_charge,
+    orbital_occupations
+)
 
 from atomic_orbitals import (
     BOHR_RADIUS,
-    SUBSHELL_LETTERS,
-    ORBITAL_NAMES,
-    parse_configuration,
-    ionic_configuration,
-    complete_configuration,
-    effective_charge,
-    orbital_occupations,
     radial_properties,
     combined_radial_properties,
     orbital_template
 )
+
+from atomic_clouds import POINTS_PER_ELECTRON
 
 
 SPECIES = (
@@ -121,105 +122,6 @@ SPECIES = (
 )
 
 
-CONFIGURATION_OVERRIDES = {
-    (24, 0): "[Ar] 3d5 4s1",
-    (24, 2): "[Ar] 3d4",
-    (24, 3): "[Ar] 3d3",
-
-    (25, 2): "[Ar] 3d5",
-    (25, 3): "[Ar] 3d4",
-
-    (26, 2): "[Ar] 3d6",
-    (26, 3): "[Ar] 3d5",
-
-    (27, 2): "[Ar] 3d7",
-    (27, 3): "[Ar] 3d6",
-
-    (28, 2): "[Ar] 3d8",
-
-    (29, 0): "[Ar] 3d10 4s1",
-    (29, 1): "[Ar] 3d10",
-    (29, 2): "[Ar] 3d9",
-
-    (30, 2): "[Ar] 3d10"
-}
-
-
-@lru_cache(maxsize=None)
-def get_element(z):
-    return element(z)
-
-
-@lru_cache(maxsize=None)
-def get_neutral_configuration(z):
-    override = CONFIGURATION_OVERRIDES.get(
-        (z, 0)
-    )
-
-    if override is not None:
-        configuration = parse_configuration(
-            override
-        )
-
-    else:
-        configuration = parse_configuration(
-            get_element(z).econf
-        )
-
-    if sum(configuration.values()) != z:
-        raise ValueError(
-            f"Invalid neutral configuration: Z={z}"
-        )
-
-    return configuration
-
-
-@lru_cache(maxsize=None)
-def get_configuration(z, charge):
-    neutral = get_neutral_configuration(z)
-
-    override = CONFIGURATION_OVERRIDES.get(
-        (z, charge)
-    )
-
-    if charge == 0:
-        configuration = dict(neutral)
-
-    elif override is not None:
-        configuration = parse_configuration(
-            override
-        )
-
-    else:
-        configuration = ionic_configuration(
-            neutral,
-            charge
-        )
-
-    configuration = complete_configuration(
-        configuration,
-        neutral
-    )
-
-    expected = z - charge
-    actual = sum(configuration.values())
-
-    if actual != expected:
-        raise ValueError(
-            f"Configuration mismatch: Z={z}, "
-            f"charge={charge}, "
-            f"expected={expected}, actual={actual}"
-        )
-
-    if not set(neutral).issubset(configuration):
-        raise ValueError(
-            f"Missing reference subshells: "
-            f"Z={z}, charge={charge}"
-        )
-
-    return configuration
-
-
 def nuclear_radius(z, a):
     hydrogen_radii = {
         1: 0.840,
@@ -256,27 +158,25 @@ def chemical_radii(z, charge):
 
     data = get_element(z)
 
-    covalent = convert_radius(
-        data.covalent_radius_cordero
+    return (
+        convert_radius(data.covalent_radius_cordero),
+        convert_radius(data.vdw_radius)
     )
-
-    vdw = convert_radius(
-        data.vdw_radius
-    )
-
-    return covalent, vdw
 
 
 def species_symbol(symbol, a, charge):
     result = f"{a}{symbol}"
 
-    if charge > 0:
-        magnitude = str(charge) if charge > 1 else ""
-        result += magnitude + "+"
+    if charge != 0:
+        magnitude = (
+            str(abs(charge))
+            if abs(charge) > 1
+            else ""
+        )
 
-    elif charge < 0:
-        magnitude = str(-charge) if charge < -1 else ""
-        result += magnitude + "-"
+        sign = "+" if charge > 0 else "-"
+
+        result += magnitude + sign
 
     return result
 
@@ -286,47 +186,20 @@ def build_orbitals(z, configuration, geometry):
 
     for (n, l), occupation in configuration.items():
         zeff = effective_charge(
-            z,
-            configuration,
-            n,
-            l
+            z, configuration, n, l
         )
 
         scale = BOHR_RADIUS / zeff
 
-        radii = radial_properties(
-            n,
-            l,
-            scale
-        )
+        radii = radial_properties(n, l, scale)
 
         occupations = orbital_occupations(
-            l,
-            occupation
+            l, occupation
         )
 
         for index, electrons in enumerate(occupations):
             template, rotation = orbital_template(
-                l,
-                index
-            )
-
-            surface_id = geometry.orbital_surface(
-                n,
-                l,
-                template
-            )
-
-            cloud_id = geometry.orbital_cloud(
-                n,
-                l,
-                template
-            )
-
-            markers_id = geometry.orbital_markers(
-                n,
-                l,
-                template
+                l, index
             )
 
             result.append({
@@ -338,9 +211,20 @@ def build_orbitals(z, configuration, geometry):
                 "scale": scale,
                 "rotation": rotation.tolist(),
                 "radii": radii,
-                "surface_id": surface_id,
-                "cloud_id": cloud_id,
-                "markers_id": markers_id
+                "radial_nodes": n - l - 1,
+                "angular_nodes": l,
+                "surface_id": geometry.orbital_surface(
+                    n, l, template
+                ),
+                "cloud_id": geometry.orbital_cloud(
+                    n, l, template
+                ),
+                "cloud_points": (
+                    electrons * POINTS_PER_ELECTRON
+                ),
+                "markers_id": geometry.orbital_markers(
+                    n, l, template
+                )
             })
 
     return result
@@ -350,15 +234,9 @@ def build_subshells(orbitals):
     groups = {}
 
     for index, orbital in enumerate(orbitals):
-        key = (
-            orbital["n"],
-            orbital["l"]
-        )
+        key = (orbital["n"], orbital["l"])
 
-        groups.setdefault(
-            key,
-            []
-        ).append(index)
+        groups.setdefault(key, []).append(index)
 
     result = []
 
@@ -368,15 +246,20 @@ def build_subshells(orbitals):
             for index in indices
         ]
 
+        electrons = sum(
+            orbital["electrons"]
+            for orbital in components
+        )
+
         result.append({
             "n": n,
             "l": l,
             "type": f"{n}{SUBSHELL_LETTERS[l]}",
-            "electrons": sum(
-                item["electrons"]
-                for item in components
+            "electrons": electrons,
+            "capacity": 2 * (2 * l + 1),
+            "radii": combined_radial_properties(
+                components
             ),
-            "radii": components[0]["radii"],
             "orbital_indices": indices
         })
 
@@ -387,33 +270,53 @@ def build_shells(orbitals, subshells):
     groups = {}
 
     for index, subshell in enumerate(subshells):
-        n = subshell["n"]
-
         groups.setdefault(
-            n,
-            []
+            subshell["n"], []
         ).append(index)
+
+    outermost = max(
+        (
+            orbital["n"]
+            for orbital in orbitals
+            if orbital["electrons"] > 0
+        ),
+        default=None
+    )
 
     result = []
 
     for n, indices in sorted(groups.items()):
-        components = [
-            orbital
-            for orbital in orbitals
-            if orbital["n"] == n
+        orbital_indices = [
+            index
+            for subshell_index in indices
+            for index in subshells[
+                subshell_index
+            ]["orbital_indices"]
         ]
+
+        components = [
+            orbitals[index]
+            for index in orbital_indices
+        ]
+
+        electrons = sum(
+            orbital["electrons"]
+            for orbital in components
+        )
 
         result.append({
             "n": n,
-            "electrons": sum(
-                orbital["electrons"]
-                for orbital in components
+            "electrons": electrons,
+            "capacity": 2 * n * n,
+            "outermost_occupied": (
+                electrons > 0
+                and n == outermost
             ),
             "radii": combined_radial_properties(
-                components,
-                include_empty=True
+                components
             ),
-            "subshell_indices": indices
+            "subshell_indices": indices,
+            "orbital_indices": orbital_indices
         })
 
     return result
@@ -427,72 +330,50 @@ def build_species(species_id, definition, geometry):
             f"Invalid species: {definition}"
         )
 
-    data = get_element(z)
+    element = get_element(z)
 
-    configuration = get_configuration(
-        z,
-        charge
-    )
+    configuration = get_configuration(z, charge)
 
     orbitals = build_orbitals(
-        z,
-        configuration,
-        geometry
+        z, configuration, geometry
     )
 
-    subshells = build_subshells(
-        orbitals
-    )
+    subshells = build_subshells(orbitals)
 
     shells = build_shells(
-        orbitals,
-        subshells
+        orbitals, subshells
     )
 
-    electronic_radii = combined_radial_properties(
-        orbitals,
-        include_empty=False
-    )
-
-    covalent, vdw = chemical_radii(
-        z,
-        charge
-    )
-
-    radius = nuclear_radius(
-        z,
-        a
-    )
-
-    nuclear_id = geometry.nuclear_markers(
-        z,
-        a - z
-    )
-
-    density_id = geometry.total_density(
-        orbitals
-    )
+    covalent, vdw = chemical_radii(z, charge)
 
     return {
         "species_id": species_id,
         "name": name,
         "symbol": species_symbol(
-            data.symbol,
-            a,
-            charge
+            element.symbol, a, charge
         ),
+        "element_symbol": element.symbol,
         "protons": z,
         "neutrons": a - z,
         "electrons": z - charge,
-        "nuclear_radius": radius,
-        "atomic_radius": electronic_radii["r95"],
+        "nuclear_radius": nuclear_radius(z, a),
+        "atomic_radii": combined_radial_properties(
+            orbitals
+        ),
         "covalent_radius": covalent,
         "vdw_radius": vdw,
         "shells": shells,
         "subshells": subshells,
         "orbitals": orbitals,
-        "nuclear_geometry_id": nuclear_id,
-        "density_geometry_id": density_id
+        "nuclear_geometry_id": geometry.nuclear_markers(
+            z, a - z
+        ),
+        "density_geometry_id": geometry.total_density(
+            orbitals
+        ),
+        "fields_geometry_id": geometry.atomic_fields(
+            z, orbitals
+        )
     }
 
 
@@ -509,12 +390,12 @@ def build_catalog(geometry):
             flush=True
         )
 
-        species = build_species(
-            index,
-            definition,
-            geometry
+        result.append(
+            build_species(
+                index,
+                definition,
+                geometry
+            )
         )
-
-        result.append(species)
 
     return result

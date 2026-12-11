@@ -12,8 +12,13 @@ namespace
 {
     constexpr double ROTATION_TOLERANCE = 1e-5;
     constexpr double NORMAL_TOLERANCE = 1e-4;
+
     constexpr double MAX_INTEGRATION_ERROR = 0.020001;
     constexpr double MAX_GEOMETRIC_ERROR = 0.035001;
+
+    constexpr double COULOMB_CONSTANT = 14.3996454784255;
+
+    constexpr int MAX_MULTIPOLE_ORDER = 6;
 
     void require(bool condition, const std::string& message)
     {
@@ -26,24 +31,48 @@ namespace
         return std::isfinite(value) && value > 0.0;
     }
 
-    bool positiveOptional(const std::optional<double>& value) noexcept
+    bool positiveOptional(
+        const std::optional<double>& value
+    ) noexcept
     {
         return !value || positive(*value);
     }
 
-    bool inRange(double value, double minimum, double maximum) noexcept
+    bool inRange(
+        double value,
+        double minimum,
+        double maximum
+    ) noexcept
     {
         return std::isfinite(value) &&
                value >= minimum &&
                value <= maximum;
     }
 
+    bool approximatelyEqual(
+        double a,
+        double b,
+        double tolerance = 1e-9
+    ) noexcept
+    {
+        return std::isfinite(a) &&
+               std::isfinite(b) &&
+               std::abs(a - b) <= tolerance *
+                   std::max({1.0, std::abs(a), std::abs(b)});
+    }
+
     // ========================================================
     // Mathematical validation
     // ========================================================
 
-    void validateRadii(const AtomicRadii& radii)
+    void validateRadii(
+        const AtomicRadii& radii,
+        bool allowEmpty = false
+    )
     {
+        if (allowEmpty && radii.empty())
+            return;
+
         require(
             positive(radii.mean) &&
             positive(radii.rms) &&
@@ -57,6 +86,12 @@ namespace
             radii.r90 <= radii.r95 &&
             radii.r95 <= radii.r99,
             "Invalid probability radius ordering"
+        );
+
+        require(
+            radii.rms >= radii.mean ||
+            approximatelyEqual(radii.rms, radii.mean),
+            "RMS radius smaller than mean radius"
         );
     }
 
@@ -78,7 +113,8 @@ namespace
                 const double expected = i == j ? 1.0 : 0.0;
 
                 require(
-                    std::abs(product - expected) < ROTATION_TOLERANCE,
+                    std::abs(product - expected) <
+                        ROTATION_TOLERANCE,
                     "Nonorthogonal rotation"
                 );
             }
@@ -102,7 +138,8 @@ namespace
             c * (d * h - e * g);
 
         require(
-            std::abs(determinant - 1.0) < ROTATION_TOLERANCE,
+            std::abs(determinant - 1.0) <
+                ROTATION_TOLERANCE,
             "Invalid rotation determinant"
         );
     }
@@ -117,28 +154,68 @@ namespace
     }
 
     // ========================================================
-    // Geometry parameters
+    // Geometry parameters and arrays
     // ========================================================
 
-    void validateGeometryParameters(const AtomicGeometryResource& resource)
+    bool hasNoGeometryArrays(
+        const AtomicGeometryResource& resource
+    ) noexcept
+    {
+        return resource.vertices.empty() &&
+               resource.normals.empty() &&
+               resource.indices.empty() &&
+               resource.phase.empty();
+    }
+
+    bool hasOnlyVertices(
+        const AtomicGeometryResource& resource
+    ) noexcept
+    {
+        return !resource.vertices.empty() &&
+               resource.normals.empty() &&
+               resource.indices.empty() &&
+               resource.phase.empty();
+    }
+
+    void validateGeometryParameters(
+        const AtomicGeometryResource& resource
+    )
     {
         const auto& p = resource.parameters;
 
         require(positive(p.scale), "Invalid geometry scale");
-        require(positiveOptional(p.radius), "Invalid geometry radius");
+
+        require(
+            positiveOptional(p.radius),
+            "Invalid geometry radius"
+        );
 
         if (p.containment)
         {
             require(
-                *p.containment > 0.0 && *p.containment < 1.0,
+                *p.containment > 0.0 &&
+                *p.containment < 1.0,
                 "Invalid containment probability"
+            );
+        }
+
+        if (p.target_containment)
+        {
+            require(
+                *p.target_containment > 0.0 &&
+                *p.target_containment < 1.0,
+                "Invalid target containment"
             );
         }
 
         if (p.integration_error)
         {
             require(
-                inRange(*p.integration_error, 0.0, MAX_INTEGRATION_ERROR),
+                inRange(
+                    *p.integration_error,
+                    0.0,
+                    MAX_INTEGRATION_ERROR
+                ),
                 "Invalid density integration error"
             );
         }
@@ -146,7 +223,11 @@ namespace
         if (p.geometric_error)
         {
             require(
-                inRange(*p.geometric_error, 0.0, MAX_GEOMETRIC_ERROR),
+                inRange(
+                    *p.geometric_error,
+                    0.0,
+                    MAX_GEOMETRIC_ERROR
+                ),
                 "Invalid geometric approximation error"
             );
         }
@@ -174,29 +255,43 @@ namespace
                 "Invalid original triangle count"
             );
         }
+
+        require(
+            p.fields.has_value() == resource.isScalarField(),
+            "Invalid scalar field parameter assignment"
+        );
     }
 
-    void validateGeometryArrays(const AtomicGeometryResource& resource)
+    void validateGeometryArrays(
+        const AtomicGeometryResource& resource
+    )
     {
-        const auto& vertices = resource.vertices;
-        const auto& normals = resource.normals;
-        const auto& indices = resource.indices;
-        const auto& phase = resource.phase;
+        for (const auto& vertex : resource.vertices)
+        {
+            for (float value : vertex)
+            {
+                require(
+                    std::isfinite(value),
+                    "Nonfinite geometry vertex"
+                );
+            }
+        }
 
-        if (!normals.empty())
+        if (!resource.normals.empty())
         {
             require(
-                normals.size() == vertices.size(),
+                resource.normals.size() == resource.vertices.size(),
                 "Invalid normal count"
             );
 
-            for (const auto& normal : normals)
+            for (const auto& normal : resource.normals)
             {
                 const double x = normal[0];
                 const double y = normal[1];
                 const double z = normal[2];
 
-                const double length = std::sqrt(x * x + y * y + z * z);
+                const double length =
+                    std::sqrt(x * x + y * y + z * z);
 
                 require(
                     std::abs(length - 1.0) < NORMAL_TOLERANCE,
@@ -205,12 +300,12 @@ namespace
             }
         }
 
-        for (const auto& triangle : indices)
+        for (const auto& triangle : resource.indices)
         {
             require(
-                triangle[0] < vertices.size() &&
-                triangle[1] < vertices.size() &&
-                triangle[2] < vertices.size(),
+                triangle[0] < resource.vertices.size() &&
+                triangle[1] < resource.vertices.size() &&
+                triangle[2] < resource.vertices.size(),
                 "Triangle index out of range"
             );
 
@@ -223,32 +318,27 @@ namespace
         }
 
         require(
-            phase.empty() || phase.size() == vertices.size(),
+            resource.phase.empty() ||
+            resource.phase.size() == resource.vertices.size(),
             "Invalid phase count"
         );
-    }
 
-    bool hasNoGeometryArrays(const AtomicGeometryResource& resource) noexcept
-    {
-        return resource.vertices.empty() &&
-               resource.normals.empty() &&
-               resource.indices.empty() &&
-               resource.phase.empty();
-    }
-
-    bool hasOnlyVertices(const AtomicGeometryResource& resource) noexcept
-    {
-        return !resource.vertices.empty() &&
-               resource.normals.empty() &&
-               resource.indices.empty() &&
-               resource.phase.empty();
+        for (int phase : resource.phase)
+        {
+            require(
+                phase >= -1 && phase <= 1,
+                "Invalid phase value"
+            );
+        }
     }
 
     // ========================================================
-    // Geometry primitive validation
+    // Analytic and explicit geometry
     // ========================================================
 
-    void validateAnalyticSphere(const AtomicGeometryResource& resource)
+    void validateAnalyticSphere(
+        const AtomicGeometryResource& resource
+    )
     {
         require(
             resource.type == AtomicGeometryType::Sphere,
@@ -266,7 +356,9 @@ namespace
         );
     }
 
-    void validateAnalyticSurfaces(const AtomicGeometryResource& resource)
+    void validateAnalyticSurfaces(
+        const AtomicGeometryResource& resource
+    )
     {
         const auto& p = resource.parameters;
 
@@ -281,7 +373,10 @@ namespace
             "Missing analytic sphere reference"
         );
 
-        require(!p.surfaces.empty(), "Missing analytic surfaces");
+        require(
+            !p.surfaces.empty(),
+            "Missing analytic surfaces"
+        );
 
         require(
             hasNoGeometryArrays(resource),
@@ -293,25 +388,33 @@ namespace
         for (const auto& surface : p.surfaces)
         {
             require(
-                positive(surface.radius),
+                positive(surface.radius) &&
+                surface.radius > previousRadius,
                 "Invalid analytic surface radius"
             );
 
-            require(
-                surface.radius > previousRadius,
-                "Invalid analytic surface ordering"
-            );
-
-            require(
-                surface.phase >= -1 && surface.phase <= 1,
-                "Invalid analytic surface phase"
-            );
+            if (resource.type == AtomicGeometryType::OrbitalSurface)
+            {
+                require(
+                    surface.phase == -1 || surface.phase == 1,
+                    "Invalid orbital surface phase"
+                );
+            }
+            else
+            {
+                require(
+                    surface.phase == 0,
+                    "Unexpected total density phase"
+                );
+            }
 
             previousRadius = surface.radius;
         }
     }
 
-    void validateSphereInstances(const AtomicGeometryResource& resource)
+    void validateSphereInstances(
+        const AtomicGeometryResource& resource
+    )
     {
         const auto& p = resource.parameters;
 
@@ -331,27 +434,50 @@ namespace
             "Invalid sphere instance data"
         );
 
+        require(
+            p.schematic,
+            "Missing schematic marker designation"
+        );
+
         if (resource.type == AtomicGeometryType::NuclearMarkers)
         {
+            require(
+                p.coordinate_system == "normalized_rms",
+                "Invalid nuclear coordinate system"
+            );
+
             require(
                 p.particle_types.size() == resource.vertices.size(),
                 "Invalid nuclear particle count"
             );
         }
-
-        if (resource.type == AtomicGeometryType::OrbitalMarkers)
+        else
         {
             require(
-                p.capacity.has_value() &&
+                p.coordinate_system == "normalized",
+                "Invalid orbital marker coordinate system"
+            );
+
+            require(
+                p.capacity &&
                 *p.capacity == 2 &&
                 resource.vertices.size() == 2,
                 "Invalid orbital marker capacity"
             );
+
+            require(
+                p.particle_types.empty(),
+                "Unexpected nuclear particle types"
+            );
         }
     }
 
-    void validatePointCloud(const AtomicGeometryResource& resource)
+    void validatePointCloud(
+        const AtomicGeometryResource& resource
+    )
     {
+        const auto& p = resource.parameters;
+
         require(
             resource.type == AtomicGeometryType::OrbitalCloud,
             "Invalid point cloud type"
@@ -361,9 +487,39 @@ namespace
             hasOnlyVertices(resource),
             "Invalid point cloud data"
         );
+
+        require(
+            p.coordinate_system == "normalized",
+            "Invalid point cloud coordinate system"
+        );
+
+        require(
+            p.points_per_electron &&
+            *p.points_per_electron > 0 &&
+            p.maximum_points,
+            "Missing point cloud capacity"
+        );
+
+        require(
+            *p.points_per_electron <=
+                std::numeric_limits<std::size_t>::max() / 2,
+            "Point cloud capacity overflow"
+        );
+
+        require(
+            *p.maximum_points == 2 * (*p.points_per_electron),
+            "Invalid maximum point count"
+        );
+
+        require(
+            resource.vertices.size() == *p.maximum_points,
+            "Point cloud vertex count mismatch"
+        );
     }
 
-    void validateTriangleMesh(const AtomicGeometryResource& resource)
+    void validateTriangleMesh(
+        const AtomicGeometryResource& resource
+    )
     {
         require(
             resource.type == AtomicGeometryType::OrbitalSurface ||
@@ -385,10 +541,268 @@ namespace
                 "Missing orbital surface phase"
             );
         }
+        else
+        {
+            require(
+                resource.phase.empty(),
+                "Unexpected total density phase"
+            );
+        }
     }
 
     // ========================================================
-    // Atomic identity and composition
+    // Compact radial profiles
+    // ========================================================
+
+    using HarmonicIdentity = std::pair<int, int>;
+    using HarmonicSet = std::set<HarmonicIdentity>;
+
+    void validateRadialProfile(
+        const AtomicRadialProfile& profile,
+        double extent
+    )
+    {
+        require(
+            profile.l >= 0 &&
+            profile.l <= MAX_MULTIPOLE_ORDER &&
+            profile.l % 2 == 0,
+            "Invalid harmonic order"
+        );
+
+        require(
+            profile.m >= -profile.l &&
+            profile.m <= profile.l,
+            "Invalid harmonic index"
+        );
+
+        require(
+            profile.radius.size() >= 2 &&
+            profile.radius.size() == profile.values.size(),
+            "Invalid radial profile dimensions"
+        );
+
+        require(
+            profile.stored_samples == profile.radius.size(),
+            "Stored radial sample count mismatch"
+        );
+
+        require(
+            profile.reference_samples >= profile.stored_samples,
+            "Invalid reference sample count"
+        );
+
+        require(
+            inRange(
+                profile.maximum_normalized_error,
+                0.0,
+                1.000000001
+            ),
+            "Radial profile tolerance exceeded"
+        );
+
+        require(
+            std::isfinite(profile.maximum_absolute_error) &&
+            profile.maximum_absolute_error >= 0.0,
+            "Invalid radial profile absolute error"
+        );
+
+        require(
+            profile.radius.front() == 0.0,
+            "Radial profile must start at origin"
+        );
+
+        require(
+            approximatelyEqual(profile.radius.back(), extent),
+            "Radial profile extent mismatch"
+        );
+
+        for (std::size_t i = 0; i < profile.radius.size(); ++i)
+        {
+            require(
+                std::isfinite(profile.radius[i]) &&
+                std::isfinite(profile.values[i]),
+                "Nonfinite radial profile sample"
+            );
+
+            require(
+                profile.radius[i] >= 0.0,
+                "Negative radial coordinate"
+            );
+
+            if (i > 0)
+            {
+                require(
+                    profile.radius[i] > profile.radius[i - 1],
+                    "Nonmonotonic radial coordinates"
+                );
+            }
+        }
+
+        if (profile.l > 0)
+        {
+            require(
+                approximatelyEqual(profile.values.front(), 0.0),
+                "Nonzero anisotropic term at origin"
+            );
+        }
+        else
+        {
+            for (double value : profile.values)
+            {
+                require(
+                    value >= 0.0,
+                    "Negative monopole coefficient"
+                );
+            }
+        }
+    }
+
+    HarmonicSet validateRadialTerms(
+        const std::vector<AtomicRadialProfile>& terms,
+        const AtomicFieldParameters& fields
+    )
+    {
+        HarmonicSet identities;
+
+        for (const auto& term : terms)
+        {
+            validateRadialProfile(term, fields.extent);
+
+            require(
+                identities.emplace(term.l, term.m).second,
+                "Duplicate radial harmonic"
+            );
+
+            if (fields.spherical)
+            {
+                require(
+                    term.isMonopole(),
+                    "Anisotropic term in spherical field"
+                );
+            }
+        }
+
+        if (fields.electrons > 0)
+        {
+            require(
+                identities.count({0, 0}) == 1,
+                "Missing radial monopole"
+            );
+        }
+        else
+        {
+            require(
+                identities.empty(),
+                "Electronic field assigned to bare nucleus"
+            );
+        }
+
+        return identities;
+    }
+
+    void validateScalarFields(
+        const AtomicGeometryResource& resource
+    )
+    {
+        require(
+            resource.type == AtomicGeometryType::AtomicFields,
+            "Invalid scalar field resource type"
+        );
+
+        require(
+            hasNoGeometryArrays(resource),
+            "Unexpected geometry arrays in scalar field"
+        );
+
+        const auto* fields = resource.getFields();
+
+        require(
+            fields != nullptr,
+            "Missing scalar field parameters"
+        );
+
+        const auto& f = *fields;
+
+        require(
+            f.coordinate_system == "angstrom" &&
+            f.density_unit == "electrons/angstrom^3" &&
+            f.potential_unit == "volt",
+            "Invalid scalar field units"
+        );
+
+        require(
+            f.harmonic_basis == "real_condon_shortley",
+            "Unsupported harmonic basis"
+        );
+
+        require(
+            f.interpolation == "linear",
+            "Unsupported radial interpolation"
+        );
+
+        require(
+            f.nuclear_model == "point_charge",
+            "Unsupported nuclear field model"
+        );
+
+        require(
+            positive(f.extent),
+            "Invalid scalar field extent"
+        );
+
+        require(
+            f.protons > 0 &&
+            f.electrons >= 0,
+            "Invalid scalar field composition"
+        );
+
+        require(
+            f.net_charge == f.protons - f.electrons,
+            "Scalar field charge mismatch"
+        );
+
+        require(
+            approximatelyEqual(
+                f.coulomb_constant,
+                COULOMB_CONSTANT
+            ),
+            "Invalid Coulomb conversion constant"
+        );
+
+        require(
+            positive(f.relative_tolerance) &&
+            f.relative_tolerance <= 0.002000001 &&
+            positive(f.absolute_peak_tolerance) &&
+            f.absolute_peak_tolerance <= 1.000001e-8,
+            "Invalid radial compression tolerances"
+        );
+
+        if (f.electrons == 0)
+        {
+            require(
+                f.spherical,
+                "Anisotropic bare nucleus field"
+            );
+        }
+
+        const auto densityIdentities = validateRadialTerms(
+            f.density_terms,
+            f
+        );
+
+        const auto potentialIdentities = validateRadialTerms(
+            f.electronic_potential_terms,
+            f
+        );
+
+        require(
+            densityIdentities == potentialIdentities,
+            "Density and potential harmonic mismatch"
+        );
+    }
+
+    // ========================================================
+    // Atomic identity
     // ========================================================
 
     void validateAtomicIdentity(const AtomicSpecies& atom)
@@ -396,7 +810,9 @@ namespace
         require(atom.species_id > 0, "Invalid species ID");
 
         require(
-            !atom.name.empty() && !atom.symbol.empty(),
+            !atom.name.empty() &&
+            !atom.symbol.empty() &&
+            !atom.element_symbol.empty(),
             "Missing species identity"
         );
 
@@ -425,6 +841,28 @@ namespace
             "Invalid atomic radius"
         );
 
+        if (atom.electrons > 0)
+        {
+            validateRadii(atom.atomic_radii);
+
+            require(
+                atom.atomic_radius &&
+                approximatelyEqual(
+                    *atom.atomic_radius,
+                    atom.atomic_radii.r95
+                ),
+                "Invalid compatibility radius"
+            );
+        }
+        else
+        {
+            require(
+                atom.atomic_radii.empty() &&
+                !atom.atomic_radius,
+                "Electronic radius assigned to bare nucleus"
+            );
+        }
+
         if (!atom.isNeutral())
         {
             require(
@@ -435,12 +873,13 @@ namespace
     }
 
     // ========================================================
-    // Electronic hierarchy validation
+    // Electronic hierarchy
     // ========================================================
 
     void validateSubshells(const AtomicSpecies& atom)
     {
         std::vector<int> membership(atom.orbitals.size(), 0);
+
         std::set<std::pair<int, int>> identities;
 
         for (const auto& subshell : atom.subshells)
@@ -452,29 +891,44 @@ namespace
 
             require(
                 subshell.type ==
-                    AtomicNotation::subshellLabel(subshell.n, subshell.l),
+                    AtomicNotation::subshellLabel(
+                        subshell.n,
+                        subshell.l
+                    ),
                 "Invalid subshell label"
             );
 
             require(
-                identities.emplace(subshell.n, subshell.l).second,
+                identities.emplace(
+                    subshell.n,
+                    subshell.l
+                ).second,
                 "Duplicate subshell identity"
             );
 
+            const int degeneracy = 2 * subshell.l + 1;
+
             require(
                 subshell.orbital_indices.size() ==
-                    static_cast<std::size_t>(2 * subshell.l + 1),
+                    static_cast<std::size_t>(degeneracy),
                 "Invalid subshell degeneracy"
             );
 
-            // Empty subshells are valid.
+            require(
+                subshell.capacity() == 2 * degeneracy,
+                "Invalid subshell capacity"
+            );
+
             require(
                 subshell.electrons >= 0 &&
                 subshell.electrons <= subshell.capacity(),
                 "Invalid subshell occupation"
             );
 
-            validateRadii(subshell.radii);
+            validateRadii(
+                subshell.radii,
+                subshell.isEmpty()
+            );
 
             long long occupation = 0;
 
@@ -499,6 +953,7 @@ namespace
                 );
 
                 ++membership[index];
+
                 occupation += orbital.electrons;
             }
 
@@ -508,17 +963,38 @@ namespace
             );
         }
 
-        validateMembership(membership, "Invalid orbital membership");
+        validateMembership(
+            membership,
+            "Invalid orbital membership"
+        );
     }
 
     void validateShells(const AtomicSpecies& atom)
     {
-        std::vector<int> membership(atom.subshells.size(), 0);
+        std::vector<int> subshellMembership(
+            atom.subshells.size(), 0
+        );
+
+        std::vector<int> orbitalMembership(
+            atom.orbitals.size(), 0
+        );
+
         std::set<int> identities;
+
+        int outermost = 0;
+
+        for (const auto& orbital : atom.orbitals)
+        {
+            if (orbital.isOccupied())
+                outermost = std::max(outermost, orbital.n);
+        }
 
         for (const auto& shell : atom.shells)
         {
-            require(shell.n > 0, "Invalid shell quantum number");
+            require(
+                shell.n > 0 && shell.n <= 32767,
+                "Invalid shell quantum number"
+            );
 
             require(
                 identities.insert(shell.n).second,
@@ -530,15 +1006,31 @@ namespace
                 "Electronic shell without subshells"
             );
 
-            // Empty electronic shells are valid.
             require(
-                shell.electrons >= 0,
+                shell.capacity() == 2 * shell.n * shell.n,
+                "Invalid shell capacity"
+            );
+
+            require(
+                shell.electrons >= 0 &&
+                shell.electrons <= shell.capacity(),
                 "Invalid shell occupation"
             );
 
-            validateRadii(shell.radii);
+            require(
+                shell.outermost_occupied ==
+                    (shell.electrons > 0 && shell.n == outermost),
+                "Incorrect outermost occupied shell"
+            );
+
+            validateRadii(
+                shell.radii,
+                shell.isEmpty()
+            );
 
             long long occupation = 0;
+
+            std::vector<std::size_t> expectedOrbitals;
 
             for (std::size_t index : shell.subshell_indices)
             {
@@ -555,21 +1047,68 @@ namespace
                 );
 
                 require(
-                    membership[index] == 0,
+                    subshellMembership[index] == 0,
                     "Duplicate subshell membership"
                 );
 
-                ++membership[index];
+                ++subshellMembership[index];
+
                 occupation += subshell.electrons;
+
+                expectedOrbitals.insert(
+                    expectedOrbitals.end(),
+                    subshell.orbital_indices.begin(),
+                    subshell.orbital_indices.end()
+                );
             }
 
             require(
                 occupation == shell.electrons,
                 "Shell electron count mismatch"
             );
+
+            auto actualOrbitals = shell.orbital_indices;
+
+            std::sort(
+                expectedOrbitals.begin(),
+                expectedOrbitals.end()
+            );
+
+            std::sort(
+                actualOrbitals.begin(),
+                actualOrbitals.end()
+            );
+
+            require(
+                actualOrbitals == expectedOrbitals,
+                "Incorrect shell orbital references"
+            );
+
+            for (std::size_t index : shell.orbital_indices)
+            {
+                require(
+                    index < atom.orbitals.size(),
+                    "Invalid shell orbital index"
+                );
+
+                require(
+                    atom.orbitals[index].n == shell.n,
+                    "Incorrect shell orbital membership"
+                );
+
+                ++orbitalMembership[index];
+            }
         }
 
-        validateMembership(membership, "Invalid subshell membership");
+        validateMembership(
+            subshellMembership,
+            "Invalid subshell membership"
+        );
+
+        validateMembership(
+            orbitalMembership,
+            "Invalid shell orbital membership"
+        );
     }
 }
 
@@ -606,13 +1145,36 @@ void AtomicCatalog::validateGeometry(
     const AtomicGeometryResource& resource
 ) const
 {
-    require(resource.geometry_id > 0, "Invalid geometry ID");
-    require(!resource.name.empty(), "Missing geometry name");
+    require(
+        resource.geometry_id > 0,
+        "Invalid geometry ID"
+    );
+
+    require(
+        !resource.name.empty(),
+        "Missing geometry name"
+    );
 
     validateGeometryParameters(resource);
     validateGeometryArrays(resource);
 
     const auto& p = resource.parameters;
+
+    if (resource.type == AtomicGeometryType::OrbitalSurface)
+    {
+        require(
+            p.coordinate_system == "normalized",
+            "Invalid orbital surface coordinate system"
+        );
+    }
+
+    if (resource.type == AtomicGeometryType::TotalDensity)
+    {
+        require(
+            p.coordinate_system == "angstrom",
+            "Invalid total density coordinate system"
+        );
+    }
 
     if (p.sphere_id)
     {
@@ -622,11 +1184,13 @@ void AtomicCatalog::validateGeometry(
         );
 
         const auto& sphere = requireGeometry(
-            *p.sphere_id, AtomicGeometryType::Sphere
+            *p.sphere_id,
+            AtomicGeometryType::Sphere
         );
 
         require(
-            sphere.primitive == AtomicGeometryPrimitive::AnalyticSphere,
+            sphere.primitive ==
+                AtomicGeometryPrimitive::AnalyticSphere,
             "Invalid sphere resource"
         );
     }
@@ -677,12 +1241,18 @@ void AtomicCatalog::validateGeometry(
             );
 
             requireGeometry(
-                *p.geometry_id, AtomicGeometryType::OrbitalSurface
+                *p.geometry_id,
+                AtomicGeometryType::OrbitalSurface
             );
 
             require(
                 hasNoGeometryArrays(resource),
                 "Redundant referenced geometry data"
+            );
+
+            require(
+                !p.use_phase,
+                "Unexpected phase in total density reference"
             );
 
             validateRotation(p.rotation);
@@ -702,9 +1272,17 @@ void AtomicCatalog::validateGeometry(
             break;
         }
 
+        case AtomicGeometryPrimitive::RadialHarmonics:
+        {
+            validateScalarFields(resource);
+            break;
+        }
+
         default:
         {
-            throw std::runtime_error("Unsupported geometry primitive");
+            throw std::runtime_error(
+                "Unsupported geometry primitive"
+            );
         }
     }
 }
@@ -713,14 +1291,15 @@ void AtomicCatalog::validateGeometry(
 // Atomic species validation
 // ============================================================
 
-void AtomicCatalog::validateSpecies(const AtomicSpecies& atom) const
+void AtomicCatalog::validateSpecies(
+    const AtomicSpecies& atom
+) const
 {
     validateAtomicIdentity(atom);
 
     std::set<std::tuple<int, int, int>> orbitalIdentities;
-    long long totalElectrons = 0;
 
-    // Orbital identities, occupations and geometry references.
+    long long totalElectrons = 0;
 
     for (const auto& orbital : atom.orbitals)
     {
@@ -729,16 +1308,21 @@ void AtomicCatalog::validateSpecies(const AtomicSpecies& atom) const
             "Invalid orbital quantum numbers"
         );
 
-        require(!orbital.type.empty(), "Missing orbital type");
+        require(
+            !orbital.type.empty(),
+            "Missing orbital type"
+        );
 
         require(
-            orbital.electrons >= 0 && orbital.electrons <= 2,
+            orbital.validOccupation(),
             "Invalid orbital occupation"
         );
 
         require(
             orbitalIdentities.emplace(
-                orbital.n, orbital.l, orbital.index
+                orbital.n,
+                orbital.l,
+                orbital.index
             ).second,
             "Duplicate orbital identity"
         );
@@ -748,19 +1332,44 @@ void AtomicCatalog::validateSpecies(const AtomicSpecies& atom) const
             "Invalid orbital scale"
         );
 
+        require(
+            orbital.radial_nodes ==
+                orbital.n - orbital.l - 1 &&
+            orbital.angular_nodes == orbital.l,
+            "Invalid orbital node count"
+        );
+
         validateRadii(orbital.radii);
         validateRotation(orbital.rotation);
 
         requireGeometry(
-            orbital.surface_id, AtomicGeometryType::OrbitalSurface
+            orbital.surface_id,
+            AtomicGeometryType::OrbitalSurface
         );
 
-        requireGeometry(
-            orbital.cloud_id, AtomicGeometryType::OrbitalCloud
+        const auto& cloud = requireGeometry(
+            orbital.cloud_id,
+            AtomicGeometryType::OrbitalCloud
+        );
+
+        require(
+            cloud.parameters.points_per_electron.has_value(),
+            "Missing cloud sampling capacity"
+        );
+
+        const auto expectedPoints =
+            static_cast<std::size_t>(orbital.electrons) *
+            (*cloud.parameters.points_per_electron);
+
+        require(
+            orbital.cloud_points == expectedPoints &&
+            orbital.cloud_points <= cloud.vertices.size(),
+            "Orbital cloud occupation mismatch"
         );
 
         const auto& markers = requireGeometry(
-            orbital.markers_id, AtomicGeometryType::OrbitalMarkers
+            orbital.markers_id,
+            AtomicGeometryType::OrbitalMarkers
         );
 
         require(
@@ -776,12 +1385,10 @@ void AtomicCatalog::validateSpecies(const AtomicSpecies& atom) const
         "Atomic electron count mismatch"
     );
 
-    // Electronic hierarchy.
-
     validateSubshells(atom);
     validateShells(atom);
 
-    // Nuclear composition.
+    // Nuclear composition
 
     const auto& nucleus = requireGeometry(
         atom.nuclear_geometry_id,
@@ -812,35 +1419,103 @@ void AtomicCatalog::validateSpecies(const AtomicSpecies& atom) const
         "Nuclear neutron count mismatch"
     );
 
-    // Electronic density.
-    //
-    // Fully ionized species may retain empty orbitals, subshells
-    // and shells, but cannot have occupied electronic density.
+    // Total electronic density
 
     if (atom.electrons > 0)
     {
-        require(
-            atom.atomic_radius.has_value(),
-            "Missing electronic radius"
-        );
-
         require(
             atom.density_geometry_id.has_value(),
             "Missing electronic density geometry"
         );
 
-        requireGeometry(
+        const auto& density = requireGeometry(
             *atom.density_geometry_id,
             AtomicGeometryType::TotalDensity
         );
+
+        if (density.isReference())
+        {
+            require(
+                atom.occupiedOrbitalCount() == 1,
+                "Invalid single orbital density reference"
+            );
+
+            const AtomicOrbital* occupied = nullptr;
+
+            for (const auto& orbital : atom.orbitals)
+            {
+                if (orbital.isOccupied())
+                {
+                    occupied = &orbital;
+                    break;
+                }
+            }
+
+            require(
+                occupied != nullptr,
+                "Missing occupied density orbital"
+            );
+
+            const auto& p = density.parameters;
+
+            require(
+                p.geometry_id &&
+                *p.geometry_id == occupied->surface_id,
+                "Density surface reference mismatch"
+            );
+
+            require(
+                approximatelyEqual(
+                    p.scale,
+                    occupied->scale
+                ),
+                "Density reference scale mismatch"
+            );
+
+            for (int i = 0; i < 3; ++i)
+            {
+                for (int j = 0; j < 3; ++j)
+                {
+                    require(
+                        approximatelyEqual(
+                            p.rotation[i][j],
+                            occupied->rotation[i][j],
+                            ROTATION_TOLERANCE
+                        ),
+                        "Density reference rotation mismatch"
+                    );
+                }
+            }
+        }
     }
     else
     {
         require(
-            !atom.atomic_radius && !atom.density_geometry_id,
+            !atom.density_geometry_id,
             "Electronic density assigned to bare nucleus"
         );
     }
+
+    // Compact scalar fields
+
+    const auto& fieldResource = requireGeometry(
+        atom.fields_geometry_id,
+        AtomicGeometryType::AtomicFields
+    );
+
+    const auto* fields = fieldResource.getFields();
+
+    require(
+        fields != nullptr,
+        "Missing atomic scalar fields"
+    );
+
+    require(
+        fields->protons == atom.protons &&
+        fields->electrons == atom.electrons &&
+        fields->net_charge == atom.charge(),
+        "Atomic scalar field composition mismatch"
+    );
 }
 
 // ============================================================
@@ -849,7 +1524,10 @@ void AtomicCatalog::validateSpecies(const AtomicSpecies& atom) const
 
 void AtomicCatalog::validateCatalog() const
 {
-    require(!species.empty(), "Empty species catalog");
+    require(
+        !species.empty(),
+        "Empty species catalog"
+    );
 
     require(
         !geometryResources.empty(),
@@ -866,7 +1544,7 @@ void AtomicCatalog::validateCatalog() const
         "Invalid geometry index"
     );
 
-    // Validate geometry resources first.
+    // Geometry resources
 
     for (std::size_t i = 0; i < geometryResources.size(); ++i)
     {
@@ -874,10 +1552,13 @@ void AtomicCatalog::validateCatalog() const
 
         try
         {
-            const auto it = geometryIndex.find(resource.geometry_id);
+            const auto it = geometryIndex.find(
+                resource.geometry_id
+            );
 
             require(
-                it != geometryIndex.end() && it->second == i,
+                it != geometryIndex.end() &&
+                it->second == i,
                 "Incorrect geometry index"
             );
 
@@ -894,10 +1575,13 @@ void AtomicCatalog::validateCatalog() const
         }
     }
 
-    // Validate atomic species and unique identities.
+    // Atomic species
 
     std::set<std::tuple<int, int, int>> speciesIdentities;
+
     std::unordered_set<std::string> symbols;
+
+    std::unordered_map<int, std::string> elementSymbols;
 
     for (std::size_t i = 0; i < species.size(); ++i)
     {
@@ -908,7 +1592,8 @@ void AtomicCatalog::validateCatalog() const
             const auto it = speciesIndex.find(atom.species_id);
 
             require(
-                it != speciesIndex.end() && it->second == i,
+                it != speciesIndex.end() &&
+                it->second == i,
                 "Incorrect species index"
             );
 
@@ -916,7 +1601,9 @@ void AtomicCatalog::validateCatalog() const
 
             require(
                 speciesIdentities.emplace(
-                    atom.protons, atom.neutrons, atom.electrons
+                    atom.protons,
+                    atom.neutrons,
+                    atom.electrons
                 ).second,
                 "Duplicate atomic composition"
             );
@@ -924,6 +1611,16 @@ void AtomicCatalog::validateCatalog() const
             require(
                 symbols.insert(atom.symbol).second,
                 "Duplicate atomic symbol"
+            );
+
+            const auto element = elementSymbols.emplace(
+                atom.protons,
+                atom.element_symbol
+            );
+
+            require(
+                element.first->second == atom.element_symbol,
+                "Inconsistent element symbol"
             );
         }
         catch (const std::exception& error)

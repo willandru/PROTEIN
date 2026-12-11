@@ -11,7 +11,7 @@ class AtomicCatalog
 {
 public:
 
-    static constexpr std::size_t SPECIES_COLUMN_COUNT = 15;
+    static constexpr std::size_t SPECIES_COLUMN_COUNT = 17;
     static constexpr std::size_t GEOMETRY_COLUMN_COUNT = 9;
     static constexpr std::size_t COLUMN_COUNT = SPECIES_COLUMN_COUNT;
 
@@ -22,10 +22,16 @@ public:
         const std::string& geometryPath
     );
 
-    const AtomicSpecies* findById(int speciesId) const noexcept;
+    const AtomicSpecies* findById(
+        int speciesId
+    ) const noexcept;
 
     const AtomicGeometryResource* findGeometryById(
         int geometryId
+    ) const noexcept;
+
+    const AtomicFieldParameters* findFieldsBySpeciesId(
+        int speciesId
     ) const noexcept;
 
     const std::vector<AtomicSpecies>&
@@ -36,11 +42,21 @@ public:
 
     std::size_t getSpeciesCount() const noexcept;
     std::size_t getElementCount() const;
+
     std::size_t getGeometryCount() const noexcept;
     std::size_t getVertexCount() const noexcept;
     std::size_t getTriangleCount() const noexcept;
 
+    std::size_t getFieldCount() const noexcept;
+    std::size_t getDensityTermCount() const noexcept;
+    std::size_t getPotentialTermCount() const noexcept;
+
+    std::size_t getReferenceSampleCount() const noexcept;
+    std::size_t getStoredSampleCount() const noexcept;
+    std::size_t getStoredScalarCount() const noexcept;
+
     bool isEmpty() const noexcept;
+
     void clear() noexcept;
     void printSummary() const;
 
@@ -77,12 +93,19 @@ private:
         const std::vector<std::string>& fields
     );
 
-    void loadSpeciesFile(const std::string& filePath);
-    void loadGeometryFile(const std::string& filePath);
+    void loadSpeciesFile(
+        const std::string& filePath
+    );
+
+    void loadGeometryFile(
+        const std::string& filePath
+    );
 
     // Catalog validation
 
-    void validateSpecies(const AtomicSpecies& atom) const;
+    void validateSpecies(
+        const AtomicSpecies& atom
+    ) const;
 
     void validateGeometry(
         const AtomicGeometryResource& resource

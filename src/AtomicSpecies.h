@@ -14,6 +14,7 @@ struct AtomicSpecies
 
     std::string name;
     std::string symbol;
+    std::string element_symbol;
 
     int protons = 0;
     int neutrons = 0;
@@ -21,7 +22,12 @@ struct AtomicSpecies
 
     double nuclear_radius = 0.0;
 
+    AtomicRadii atomic_radii;
+
+    // Compatibility with the existing renderer.
+    // The catalog loader will assign atomic_radii.r95.
     std::optional<double> atomic_radius;
+
     std::optional<double> covalent_radius;
     std::optional<double> vdw_radius;
 
@@ -30,7 +36,10 @@ struct AtomicSpecies
     std::vector<AtomicOrbital> orbitals;
 
     int nuclear_geometry_id = 0;
+
     std::optional<int> density_geometry_id;
+
+    int fields_geometry_id = 0;
 
     int atomicNumber() const noexcept
     {
@@ -67,6 +76,22 @@ struct AtomicSpecies
         return electrons == 0;
     }
 
+    bool hasElectronicDensity() const noexcept
+    {
+        return density_geometry_id.has_value() &&
+               *density_geometry_id > 0;
+    }
+
+    bool hasScalarFields() const noexcept
+    {
+        return fields_geometry_id > 0;
+    }
+
+    bool hasAtomicRadii() const noexcept
+    {
+        return atomic_radii.hasValues();
+    }
+
     int shellCount() const noexcept
     {
         return static_cast<int>(shells.size());
@@ -80,6 +105,32 @@ struct AtomicSpecies
     int orbitalCount() const noexcept
     {
         return static_cast<int>(orbitals.size());
+    }
+
+    int occupiedShellCount() const noexcept
+    {
+        int count = 0;
+
+        for (const auto& shell : shells)
+        {
+            if (shell.isOccupied())
+                ++count;
+        }
+
+        return count;
+    }
+
+    int occupiedSubshellCount() const noexcept
+    {
+        int count = 0;
+
+        for (const auto& subshell : subshells)
+        {
+            if (subshell.isOccupied())
+                ++count;
+        }
+
+        return count;
     }
 
     int occupiedOrbitalCount() const noexcept
@@ -97,7 +148,8 @@ struct AtomicSpecies
 
     int emptyOrbitalCount() const noexcept
     {
-        return orbitalCount() - occupiedOrbitalCount();
+        return orbitalCount() -
+               occupiedOrbitalCount();
     }
 
     int unpairedElectronCount() const noexcept
@@ -122,7 +174,9 @@ struct AtomicSpecies
     {
         const auto* shell = findShell(n);
 
-        return shell ? shell->electrons : 0;
+        return shell
+            ? shell->electrons
+            : 0;
     }
 
     const AtomicShell* findShell(int n) const noexcept
@@ -136,19 +190,27 @@ struct AtomicSpecies
         return nullptr;
     }
 
-    const AtomicSubshell* findSubshell(int n, int l) const noexcept
+    const AtomicSubshell* findSubshell(
+        int n,
+        int l
+    ) const noexcept
     {
         for (const auto& subshell : subshells)
         {
-            if (subshell.n == n && subshell.l == l)
+            if (subshell.n == n &&
+                subshell.l == l)
+            {
                 return &subshell;
+            }
         }
 
         return nullptr;
     }
 
     const AtomicOrbital* findOrbital(
-        int n, int l, int index
+        int n,
+        int l,
+        int index
     ) const noexcept
     {
         for (const auto& orbital : orbitals)
@@ -164,38 +226,94 @@ struct AtomicSpecies
         return nullptr;
     }
 
-    const AtomicOrbital* getOrbital(std::size_t index) const noexcept
+    const AtomicOrbital* getOrbital(
+        std::size_t index
+    ) const noexcept
     {
         return index < orbitals.size()
             ? &orbitals[index]
             : nullptr;
     }
 
-    const AtomicSubshell* getSubshell(std::size_t index) const noexcept
+    const AtomicSubshell* getSubshell(
+        std::size_t index
+    ) const noexcept
     {
         return index < subshells.size()
             ? &subshells[index]
             : nullptr;
     }
 
-    const AtomicShell* getShell(std::size_t index) const noexcept
+    const AtomicShell* getShell(
+        std::size_t index
+    ) const noexcept
     {
         return index < shells.size()
             ? &shells[index]
             : nullptr;
     }
 
-    std::string electronicConfiguration() const
+    const AtomicShell* outermostOccupiedShell()
+        const noexcept
+    {
+        for (const auto& shell : shells)
+        {
+            if (shell.isOutermostOccupied())
+                return &shell;
+        }
+
+        return nullptr;
+    }
+
+    int outermostOccupiedLevel() const noexcept
+    {
+        const auto* shell = outermostOccupiedShell();
+
+        return shell
+            ? shell->n
+            : 0;
+    }
+
+    int outermostShellOccupation() const noexcept
+    {
+        const auto* shell = outermostOccupiedShell();
+
+        return shell
+            ? shell->electrons
+            : 0;
+    }
+
+    std::size_t cloudPointCount() const noexcept
+    {
+        std::size_t count = 0;
+
+        for (const auto& orbital : orbitals)
+            count += orbital.cloud_points;
+
+        return count;
+    }
+
+    std::string electronicConfiguration(
+        bool include_empty = true
+    ) const
     {
         std::string result;
 
         for (const auto& subshell : subshells)
         {
+            if (!include_empty &&
+                subshell.isEmpty())
+            {
+                continue;
+            }
+
             if (!result.empty())
                 result += ' ';
 
             result += subshell.type;
-            result += std::to_string(subshell.electrons);
+            result += std::to_string(
+                subshell.electrons
+            );
         }
 
         return result;
