@@ -9,6 +9,7 @@ from atomic_orbitals import (
     ORBITAL_NAMES,
     parse_configuration,
     ionic_configuration,
+    complete_configuration,
     effective_charge,
     orbital_occupations,
     radial_properties,
@@ -150,9 +151,9 @@ def get_element(z):
 
 
 @lru_cache(maxsize=None)
-def get_configuration(z, charge):
+def get_neutral_configuration(z):
     override = CONFIGURATION_OVERRIDES.get(
-        (z, charge)
+        (z, 0)
     )
 
     if override is not None:
@@ -161,16 +162,44 @@ def get_configuration(z, charge):
         )
 
     else:
-        data = get_element(z)
-
-        neutral = parse_configuration(
-            data.econf
+        configuration = parse_configuration(
+            get_element(z).econf
         )
 
+    if sum(configuration.values()) != z:
+        raise ValueError(
+            f"Invalid neutral configuration: Z={z}"
+        )
+
+    return configuration
+
+
+@lru_cache(maxsize=None)
+def get_configuration(z, charge):
+    neutral = get_neutral_configuration(z)
+
+    override = CONFIGURATION_OVERRIDES.get(
+        (z, charge)
+    )
+
+    if charge == 0:
+        configuration = dict(neutral)
+
+    elif override is not None:
+        configuration = parse_configuration(
+            override
+        )
+
+    else:
         configuration = ionic_configuration(
             neutral,
             charge
         )
+
+    configuration = complete_configuration(
+        configuration,
+        neutral
+    )
 
     expected = z - charge
     actual = sum(configuration.values())
@@ -178,7 +207,14 @@ def get_configuration(z, charge):
     if actual != expected:
         raise ValueError(
             f"Configuration mismatch: Z={z}, "
+            f"charge={charge}, "
             f"expected={expected}, actual={actual}"
+        )
+
+    if not set(neutral).issubset(configuration):
+        raise ValueError(
+            f"Missing reference subshells: "
+            f"Z={z}, charge={charge}"
         )
 
     return configuration
@@ -319,7 +355,10 @@ def build_subshells(orbitals):
             orbital["l"]
         )
 
-        groups.setdefault(key, []).append(index)
+        groups.setdefault(
+            key,
+            []
+        ).append(index)
 
     result = []
 
@@ -350,7 +389,10 @@ def build_shells(orbitals, subshells):
     for index, subshell in enumerate(subshells):
         n = subshell["n"]
 
-        groups.setdefault(n, []).append(index)
+        groups.setdefault(
+            n,
+            []
+        ).append(index)
 
     result = []
 
@@ -368,7 +410,8 @@ def build_shells(orbitals, subshells):
                 for orbital in components
             ),
             "radii": combined_radial_properties(
-                components
+                components,
+                include_empty=True
             ),
             "subshell_indices": indices
         })
@@ -407,7 +450,8 @@ def build_species(species_id, definition, geometry):
     )
 
     electronic_radii = combined_radial_properties(
-        orbitals
+        orbitals,
+        include_empty=False
     )
 
     covalent, vdw = chemical_radii(

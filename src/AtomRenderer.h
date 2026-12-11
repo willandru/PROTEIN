@@ -2,14 +2,14 @@
 
 #include "AtomicScene.h"
 #include "OrbitalGeometry.h"
+#include "AtomicMesh.h"
+#include "AtomicShader.h"
 
 #include <glm/glm.hpp>
 
-#include <cstdint>
 #include <string>
 #include <unordered_map>
 #include <vector>
-
 
 enum class AtomicRenderMode : int
 {
@@ -21,7 +21,6 @@ enum class AtomicRenderMode : int
     TotalDensity = 6
 };
 
-
 enum class AtomicRadiusMode : int
 {
     Mean = 0,
@@ -31,7 +30,6 @@ enum class AtomicRadiusMode : int
     Covalent = 4,
     VanDerWaals = 5
 };
-
 
 struct AtomicRenderSettings
 {
@@ -53,7 +51,6 @@ struct AtomicRenderSettings
     float pointSize = 2.0f;
 };
 
-
 class AtomRenderer
 {
 public:
@@ -61,10 +58,7 @@ public:
     ~AtomRenderer();
 
     AtomRenderer(const AtomRenderer&) = delete;
-
-    AtomRenderer& operator=(
-        const AtomRenderer&
-    ) = delete;
+    AtomRenderer& operator=(const AtomRenderer&) = delete;
 
     bool initialize(
         const AtomicCatalog& catalog
@@ -90,11 +84,9 @@ public:
     float getRadius(int speciesId) const;
 
     void setRenderMode(AtomicRenderMode mode);
-
     AtomicRenderMode getRenderMode() const;
 
     void setRadiusMode(AtomicRadiusMode mode);
-
     AtomicRadiusMode getRadiusMode() const;
 
     void setSettings(
@@ -108,31 +100,6 @@ public:
     ) const noexcept;
 
 private:
-    struct Vertex
-    {
-        glm::vec3 position{0.0f};
-        glm::vec3 normal{0.0f};
-        float phase = 0.0f;
-    };
-
-    struct Mesh
-    {
-        unsigned int vao = 0;
-        unsigned int vbo = 0;
-        unsigned int ebo = 0;
-
-        unsigned int primitive = 0;
-
-        int count = 0;
-
-        bool indexed = false;
-    };
-
-    struct GPUResource
-    {
-        Mesh mesh;
-    };
-
     struct Marker
     {
         glm::vec3 position{0.0f};
@@ -141,10 +108,9 @@ private:
 
     struct OrbitalInstance
     {
-        int n = 0;
-        int l = 0;
-        int electrons = 0;
+        const AtomicOrbital* data = nullptr;
 
+        int electrons = 0;
         int surfaceId = 0;
         int cloudId = 0;
 
@@ -156,86 +122,31 @@ private:
         const AtomicSpecies* species = nullptr;
 
         float displayRadius = 0.0f;
+        float electronMarkerRadius = 0.0f;
+        float vacancyMarkerRadius = 0.0f;
 
         std::vector<OrbitalInstance> orbitals;
-
         std::vector<Marker> nucleons;
 
-        Mesh electronMarkers;
-        Mesh vacancyMarkers;
-    };
-
-    struct DrawCommand
-    {
-        const Mesh* mesh = nullptr;
-
-        glm::mat4 model{1.0f};
-
-        glm::vec4 color{1.0f};
-
-        float opacity = 1.0f;
-        float pointSize = 1.0f;
-
-        bool lighting = false;
-        bool usePhase = false;
-        bool reverseNormal = false;
-    };
-
-    struct ShaderLocations
-    {
-        int viewProjection = -1;
-        int model = -1;
-        int color = -1;
-        int opacity = -1;
-        int pointSize = -1;
-        int pointMode = -1;
-        int lighting = -1;
-        int usePhase = -1;
-        int reverseNormal = -1;
+        AtomicMesh electronMarkers;
+        AtomicMesh vacancyMarkers;
     };
 
     OrbitalGeometry geometry;
 
-    std::unordered_map<int, GPUResource> resources;
+    AtomicShader shader;
+    AtomicMesh unitSphere;
 
-    std::unordered_map<int, SpeciesGeometry> speciesData;
+    std::unordered_map<int, AtomicMesh> resources;
 
-    Mesh unitSphere;
-
-    unsigned int program = 0;
-
-    ShaderLocations locations;
+    std::unordered_map<int, SpeciesGeometry>
+        speciesData;
 
     AtomicRenderSettings settings;
 
-    static Mesh createMesh(
-        const std::vector<Vertex>& vertices,
-        const std::vector<std::uint32_t>& indices,
-        unsigned int primitive
+    void uploadResources(
+        const AtomicCatalog& catalog
     );
-
-    static Mesh createUnitSphere();
-
-    static Mesh createResourceMesh(
-        const AtomicGeometryResource& resource
-    );
-
-    static Mesh createPointMesh(
-        const std::vector<glm::vec3>& points
-    );
-
-    static void destroyMesh(
-        Mesh& mesh
-    ) noexcept;
-
-    static unsigned int compileShader(
-        unsigned int type,
-        const char* source
-    );
-
-    bool createProgram();
-
-    void uploadResources();
 
     void prepareSpecies(
         const AtomicCatalog& catalog
@@ -244,7 +155,8 @@ private:
     void cleanup() noexcept;
 
     void draw(
-        const DrawCommand& command
+        const AtomicMesh& mesh,
+        AtomicShader::Parameters parameters
     ) const;
 
     void drawSphere(
@@ -292,6 +204,5 @@ private:
     ) const noexcept;
 
     static glm::vec4 shellColor(int n);
-
     static glm::vec4 subshellColor(int l);
 };

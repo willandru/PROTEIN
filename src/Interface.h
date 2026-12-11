@@ -36,10 +36,7 @@ public:
             "py/data/atomic_geometry.bin"
     );
 
-    bool isValidFramebuffer(
-        int width,
-        int height
-    ) const;
+    bool isValidFramebuffer(int width, int height) const;
 
     void processInput(
         int framebufferWidth,
@@ -66,10 +63,14 @@ private:
     {
         None,
         ControlPress,
+        AtomMovement,
         PanelDrag,
         CameraRotation,
         CameraPan
     };
+
+    static constexpr double MOVEMENT_INITIAL_DELAY = 0.35;
+    static constexpr double MOVEMENT_REPEAT_INTERVAL = 0.10;
 
     GLFWwindow* window = nullptr;
 
@@ -88,8 +89,7 @@ private:
 
     ControlState controls;
 
-    MouseInteraction interaction =
-        MouseInteraction::None;
+    MouseInteraction interaction = MouseInteraction::None;
 
     bool initialized = false;
 
@@ -98,6 +98,7 @@ private:
 
     double previousMouseX = 0.0;
     double previousMouseY = 0.0;
+    double nextMovementTime = 0.0;
 
     std::uint64_t pressedInstance = 0;
 
@@ -105,10 +106,9 @@ private:
     GLFWcursor* handCursor = nullptr;
     GLFWcursor* textCursor = nullptr;
 
-    Layout calculateLayout(
-        int width,
-        int height
-    ) const;
+    // Layout and control detection.
+
+    Layout calculateLayout(int width, int height) const;
 
     Control detectControl(
         const Layout& layout,
@@ -116,20 +116,27 @@ private:
         double mouseY
     ) const;
 
+    // Actions and scene coordination.
+
     void activateControl(Control control);
 
     void applyGridSettings();
-
     void applyAtomSettings();
+
+    bool moveAtomPosition(Control control);
+    bool resetAtomPosition();
+
+    bool commitAtomPosition(
+        const glm::dvec3& previousPosition
+    );
 
     void deleteSelected();
 
-    void synchronizeSelection(
-        bool openEditor = false
-    );
+    void synchronizeSelection(bool openEditor = false);
+
+    // Input management.
 
     void clearFocus();
-
     void resetMouseInteraction();
 
     bool getMousePosition(
@@ -138,6 +145,10 @@ private:
         double& mouseX,
         double& mouseY
     ) const;
+
+    static bool isAtomTool(Tool tool) noexcept;
+    static bool isGridField(Control control) noexcept;
+    static bool isAtomField(Control control) noexcept;
 
     static void scrollCallback(
         GLFWwindow* window,

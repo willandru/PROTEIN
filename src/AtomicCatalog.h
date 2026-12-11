@@ -7,32 +7,22 @@
 #include <unordered_map>
 #include <vector>
 
-
 class AtomicCatalog
 {
 public:
 
-    static constexpr std::size_t
-        SPECIES_COLUMN_COUNT = 15;
+    static constexpr std::size_t SPECIES_COLUMN_COUNT = 15;
+    static constexpr std::size_t GEOMETRY_COLUMN_COUNT = 9;
+    static constexpr std::size_t COLUMN_COUNT = SPECIES_COLUMN_COUNT;
 
-    static constexpr std::size_t
-        GEOMETRY_COLUMN_COUNT = 9;
-
-    static constexpr std::size_t
-        COLUMN_COUNT = SPECIES_COLUMN_COUNT;
-
-    bool load(
-        const std::string& speciesPath
-    );
+    bool load(const std::string& speciesPath);
 
     bool load(
         const std::string& speciesPath,
         const std::string& geometryPath
     );
 
-    const AtomicSpecies* findById(
-        int speciesId
-    ) const noexcept;
+    const AtomicSpecies* findById(int speciesId) const noexcept;
 
     const AtomicGeometryResource* findGeometryById(
         int geometryId
@@ -45,31 +35,26 @@ public:
         getGeometryResources() const noexcept;
 
     std::size_t getSpeciesCount() const noexcept;
-
     std::size_t getElementCount() const;
-
     std::size_t getGeometryCount() const noexcept;
-
     std::size_t getVertexCount() const noexcept;
-
     std::size_t getTriangleCount() const noexcept;
 
     bool isEmpty() const noexcept;
-
     void clear() noexcept;
-
     void printSummary() const;
-
 
 private:
 
-    std::vector<AtomicSpecies> species;
+    // Catalog storage
 
+    std::vector<AtomicSpecies> species;
     std::vector<AtomicGeometryResource> geometryResources;
 
     std::unordered_map<int, std::size_t> speciesIndex;
-
     std::unordered_map<int, std::size_t> geometryIndex;
+
+    // CSV loading and parsing
 
     static bool parseCSVLine(
         const std::string& line,
@@ -92,17 +77,12 @@ private:
         const std::vector<std::string>& fields
     );
 
-    void loadSpeciesFile(
-        const std::string& filePath
-    );
+    void loadSpeciesFile(const std::string& filePath);
+    void loadGeometryFile(const std::string& filePath);
 
-    void loadGeometryFile(
-        const std::string& filePath
-    );
+    // Catalog validation
 
-    void validateSpecies(
-        const AtomicSpecies& atom
-    ) const;
+    void validateSpecies(const AtomicSpecies& atom) const;
 
     void validateGeometry(
         const AtomicGeometryResource& resource

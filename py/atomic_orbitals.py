@@ -70,19 +70,24 @@ def parse_configuration(configuration):
                 f"Invalid occupation: {n}{letter}"
             )
 
-        if occupation:
-            result[(n, l)] = occupation
+        result[(n, l)] = occupation
 
     return dict(sorted(result.items()))
 
 
 def ionic_configuration(configuration, charge):
-    result = dict(configuration)
+    result = {
+        key: occupation
+        for key, occupation in configuration.items()
+        if occupation > 0
+    }
 
     if charge > 0:
         for _ in range(charge):
             if not result:
-                raise ValueError("No electrons to remove")
+                raise ValueError(
+                    "No electrons to remove"
+                )
 
             key = max(
                 result,
@@ -112,13 +117,24 @@ def ionic_configuration(configuration, charge):
                     result[(n, l)] = (
                         result.get((n, l), 0) + 1
                     )
+
                     break
+
             else:
                 raise ValueError(
                     "Configuration exceeds supported orbitals"
                 )
 
     return dict(sorted(result.items()))
+
+
+def complete_configuration(configuration, reference):
+    keys = set(configuration) | set(reference)
+
+    return {
+        key: configuration.get(key, 0)
+        for key in sorted(keys)
+    }
 
 
 def effective_charge(z, configuration, n, l):
@@ -128,7 +144,7 @@ def effective_charge(z, configuration, n, l):
         count = occupation
 
         if (other_n, other_l) == (n, l):
-            count -= 1
+            count = max(0, count - 1)
 
         if count <= 0:
             continue
@@ -165,7 +181,8 @@ def effective_charge(z, configuration, n, l):
 
     if zeff <= 0:
         raise ValueError(
-            f"Nonpositive effective charge: Z={z}, n={n}, l={l}"
+            f"Nonpositive effective charge: "
+            f"Z={z}, n={n}, l={l}"
         )
 
     return zeff
@@ -175,7 +192,9 @@ def orbital_occupations(l, electrons):
     degeneracy = 2 * l + 1
 
     if not 0 <= electrons <= 2 * degeneracy:
-        raise ValueError("Invalid subshell occupation")
+        raise ValueError(
+            "Invalid subshell occupation"
+        )
 
     occupations = []
 
@@ -256,7 +275,9 @@ def radial_distribution(n, l):
 
 def probability_radius(n, l, probability):
     if not 0.0 < probability < 1.0:
-        raise ValueError("Invalid probability")
+        raise ValueError(
+            "Invalid probability"
+        )
 
     u, cumulative = radial_distribution(n, l)
 
@@ -298,7 +319,9 @@ def angular_wavefunction(l, index, x, y, z):
         )
 
     if l == 1:
-        factor = math.sqrt(3.0 / (4.0 * math.pi))
+        factor = math.sqrt(
+            3.0 / (4.0 * math.pi)
+        )
 
         return factor * (x, y, z)[index]
 
@@ -345,7 +368,9 @@ def angular_wavefunction(l, index, x, y, z):
 
         return functions[index]
 
-    raise ValueError(f"Unsupported angular momentum: {l}")
+    raise ValueError(
+        f"Unsupported angular momentum: {l}"
+    )
 
 
 def evaluate_wavefunction(n, l, index, x, y, z, scale=1.0):
@@ -391,16 +416,25 @@ def evaluate_wavefunction(n, l, index, x, y, z, scale=1.0):
     return result
 
 
-def combined_radial_properties(components):
-    occupied = [
-        component
+def combined_radial_properties(
+    components,
+    include_empty=False
+):
+    weighted = [
+        (component, component["electrons"])
         for component in components
         if component["electrons"] > 0
     ]
 
+    if not weighted and include_empty:
+        weighted = [
+            (component, 1)
+            for component in components
+        ]
+
     total = sum(
-        component["electrons"]
-        for component in occupied
+        weight
+        for _, weight in weighted
     )
 
     if total == 0:
@@ -416,13 +450,18 @@ def combined_radial_properties(components):
     mean_square = 0.0
     maximum = 0.0
 
-    for component in occupied:
+    for component, occupation in weighted:
         n = component["n"]
         l = component["l"]
         scale = component["scale"]
-        weight = component["electrons"] / total
 
-        properties = radial_properties(n, l, scale)
+        weight = occupation / total
+
+        properties = radial_properties(
+            n,
+            l,
+            scale
+        )
 
         mean += weight * properties["mean"]
 
@@ -432,12 +471,16 @@ def combined_radial_properties(components):
 
         maximum = max(
             maximum,
-            probability_radius(n, l, 0.99999) * scale
+            probability_radius(
+                n,
+                l,
+                0.99999
+            ) * scale
         )
 
     minimum_scale = min(
         component["scale"]
-        for component in occupied
+        for component, _ in weighted
     )
 
     radius = np.concatenate((
@@ -451,14 +494,14 @@ def combined_radial_properties(components):
 
     cumulative = np.zeros_like(radius)
 
-    for component in occupied:
+    for component, occupation in weighted:
         u, cdf = radial_distribution(
             component["n"],
             component["l"]
         )
 
         cumulative += (
-            component["electrons"] / total
+            occupation / total
             * np.interp(
                 radius / component["scale"],
                 u,
@@ -469,9 +512,15 @@ def combined_radial_properties(components):
     return {
         "mean": mean,
         "rms": math.sqrt(mean_square),
-        "r90": float(np.interp(0.90, cumulative, radius)),
-        "r95": float(np.interp(0.95, cumulative, radius)),
-        "r99": float(np.interp(0.99, cumulative, radius))
+        "r90": float(
+            np.interp(0.90, cumulative, radius)
+        ),
+        "r95": float(
+            np.interp(0.95, cumulative, radius)
+        ),
+        "r99": float(
+            np.interp(0.99, cumulative, radius)
+        )
     }
 
 

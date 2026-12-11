@@ -1,7 +1,5 @@
 #include "AtomSettings.h"
 
-#include <glad/glad.h>
-
 #include <algorithm>
 #include <charconv>
 #include <cmath>
@@ -13,22 +11,6 @@
 
 namespace
 {
-    constexpr std::array<Control, 3> coordinateControls{
-        Control::AtomX,
-        Control::AtomY,
-        Control::AtomZ
-    };
-
-    constexpr std::array<const char*, 3> coordinateLabels{
-        "X", "Y", "Z"
-    };
-
-    const std::array<glm::vec3, 3> coordinateColors{
-        glm::vec3(1.0f, 0.15f, 0.15f),
-        glm::vec3(0.15f, 1.0f, 0.15f),
-        glm::vec3(0.15f, 0.40f, 1.0f)
-    };
-
     bool parseSpeciesId(
         const std::string& value,
         int& result
@@ -37,26 +19,22 @@ namespace
         if (value.empty())
             return false;
 
-        const char* begin = value.data();
-        const char* end = begin + value.size();
-
         int parsed = 0;
 
         const auto conversion = std::from_chars(
-            begin,
-            end,
+            value.data(),
+            value.data() + value.size(),
             parsed
         );
 
         if (conversion.ec != std::errc{} ||
-            conversion.ptr != end ||
+            conversion.ptr != value.data() + value.size() ||
             parsed <= 0)
         {
             return false;
         }
 
         result = parsed;
-
         return true;
     }
 
@@ -69,7 +47,6 @@ namespace
             return false;
 
         std::istringstream stream(value);
-
         stream.imbue(std::locale::classic());
 
         double parsed = 0.0;
@@ -84,14 +61,15 @@ namespace
         }
 
         result = parsed;
-
         return true;
     }
 
     std::string formatCoordinate(double value)
     {
-        std::ostringstream stream;
+        if (value == 0.0)
+            value = 0.0;
 
+        std::ostringstream stream;
         stream.imbue(std::locale::classic());
 
         stream << std::setprecision(
@@ -101,18 +79,41 @@ namespace
         return stream.str();
     }
 
-    std::string formatCharge(int charge)
+    bool validCoordinateCharacter(
+        const std::string& value,
+        unsigned int codepoint
+    )
     {
-        if (charge > 0)
-            return "+" + std::to_string(charge);
+        if (codepoint >= '0' && codepoint <= '9')
+            return true;
 
-        return std::to_string(charge);
+        const auto exponent = value.find_first_of("eE");
+
+        if (codepoint == '+' || codepoint == '-')
+        {
+            return value.empty() ||
+                   value.back() == 'e' ||
+                   value.back() == 'E';
+        }
+
+        if (codepoint == '.')
+        {
+            return value.find('.') == std::string::npos &&
+                   exponent == std::string::npos;
+        }
+
+        if (codepoint == 'e' || codepoint == 'E')
+        {
+            return exponent == std::string::npos &&
+                   value.find_first_of("0123456789") !=
+                       std::string::npos;
+        }
+
+        return false;
     }
 }
 
-AtomSettings::AtomSettings(
-    const AtomicCatalog& catalog
-)
+AtomSettings::AtomSettings(const AtomicCatalog& catalog)
     : catalog(catalog)
 {
     beginAdd();
@@ -122,13 +123,9 @@ void AtomSettings::beginAdd()
 {
     editingId = 0;
     selectedIndex = 0;
+    activeTab = Tab::Edit;
 
-    coordinates = {"0.0", "0.0", "0.0"};
-
-    clearFocus();
-
-    status.clear();
-    statusError = false;
+    resetPosition();
 
     const auto& entries = catalog.getSpecies();
 
@@ -141,100 +138,17 @@ void AtomSettings::beginEdit(
     const AtomicInstance& instance
 )
 {
+    if (editingId != instance.instance_id)
+        activeTab = Tab::Edit;
+
     editingId = instance.instance_id;
+    speciesValue = std::to_string(instance.species_id);
 
-    speciesValue = std::to_string(
-        instance.species_id
-    );
-
-    for (int i = 0; i < 3; ++i)
-    {
-        coordinates[i] = formatCoordinate(
-            instance.position[i]
-        );
-    }
-
+    restorePosition(instance.position);
     synchronizeSpecies();
+
     clearFocus();
-
-    status.clear();
-    statusError = false;
-}
-
-Rect AtomSettings::getPreviousRect(
-    const Rect& bounds
-) const
-{
-    return {
-        bounds.x + 20,
-        bounds.y + bounds.height - 122,
-        30,
-        30
-    };
-}
-
-Rect AtomSettings::getNextRect(
-    const Rect& bounds
-) const
-{
-    return {
-        bounds.x + bounds.width - 50,
-        bounds.y + bounds.height - 122,
-        30,
-        30
-    };
-}
-
-Rect AtomSettings::getSpeciesRect(
-    const Rect& bounds
-) const
-{
-    return {
-        bounds.x + 56,
-        bounds.y + bounds.height - 122,
-        std::max(0, bounds.width - 112),
-        30
-    };
-}
-
-Rect AtomSettings::getFieldRect(
-    const Rect& bounds,
-    int index
-) const
-{
-    return {
-        bounds.x + 100,
-        bounds.y + bounds.height - 330 - index * 40,
-        std::max(0, bounds.width - 120),
-        30
-    };
-}
-
-Rect AtomSettings::getActionRect(
-    const Rect& bounds
-) const
-{
-    return {
-        bounds.x + 20,
-        bounds.y + bounds.height - 462,
-        std::max(0, bounds.width - 40),
-        32
-    };
-}
-
-bool AtomSettings::isVisible(
-    const Rect& bounds,
-    const Rect& control
-) noexcept
-{
-    return control.width > 0 &&
-           control.height > 0 &&
-           control.x >= bounds.x &&
-           control.y >= bounds.y &&
-           control.x + control.width <=
-               bounds.x + bounds.width &&
-           control.y + control.height <=
-               bounds.y + bounds.height;
+    clearStatus();
 }
 
 const AtomicSpecies*
@@ -296,65 +210,128 @@ void AtomSettings::changeSpecies(int direction)
     );
 
     clearFocus();
-
-    status.clear();
-    statusError = false;
+    clearStatus();
 }
 
-Control AtomSettings::detectControl(
-    const Rect& bounds,
-    Tool tool,
-    double mouseX,
-    double mouseY
-) const
+AtomSettings::Tab AtomSettings::getTab() const noexcept
 {
-    if (!bounds.contains(mouseX, mouseY))
-        return Control::None;
+    return activeTab;
+}
 
-    if (tool != Tool::AddAtom &&
-        tool != Tool::EditAtom)
+double AtomSettings::getMovementStep() const noexcept
+{
+    return movementStep;
+}
+
+std::uint64_t AtomSettings::getEditingId() const
+{
+    return editingId;
+}
+
+bool AtomSettings::isMovementControl(
+    Control control
+) noexcept
+{
+    for (int i = 0; i < 3; ++i)
     {
-        return Control::None;
+        if (control == decreaseControls[i] ||
+            control == increaseControls[i])
+        {
+            return true;
+        }
     }
 
-    if (tool == Tool::EditAtom && editingId == 0)
-        return Control::None;
+    return false;
+}
 
-    const auto contains = [&](const Rect& rect)
-    {
-        return isVisible(bounds, rect) &&
-               rect.contains(mouseX, mouseY);
-    };
+bool AtomSettings::isStepControl(
+    Control control
+) noexcept
+{
+    return std::find(
+        stepControls.begin(),
+        stepControls.end(),
+        control
+    ) != stepControls.end();
+}
 
-    if (contains(getPreviousRect(bounds)))
-        return Control::AtomPrevious;
-
-    if (contains(getNextRect(bounds)))
-        return Control::AtomNext;
-
-    if (contains(getSpeciesRect(bounds)))
-        return Control::AtomSpecies;
+bool AtomSettings::movePosition(Control control)
+{
+    if (activeTab != Tab::Edit)
+        return false;
 
     for (int i = 0; i < 3; ++i)
     {
-        if (contains(getFieldRect(bounds, i)))
-            return coordinateControls[i];
+        const bool decrease =
+            control == decreaseControls[i];
+
+        const bool increase =
+            control == increaseControls[i];
+
+        if (!decrease && !increase)
+            continue;
+
+        double value = 0.0;
+
+        if (!parseCoordinate(coordinates[i], value))
+        {
+            setStatus("Invalid coordinate.", true);
+            return false;
+        }
+
+        value += increase
+            ? movementStep
+            : -movementStep;
+
+        if (!std::isfinite(value))
+        {
+            setStatus("Invalid position.", true);
+            return false;
+        }
+
+        coordinates[i] = formatCoordinate(value);
+
+        clearFocus();
+        clearStatus();
+
+        return true;
     }
 
-    if (contains(getActionRect(bounds)))
-    {
-        return tool == Tool::EditAtom
-            ? Control::AtomApply
-            : Control::AtomAdd;
-    }
+    return false;
+}
 
-    return Control::None;
+void AtomSettings::resetPosition()
+{
+    coordinates = {
+        "0.0", "0.0", "0.0"
+    };
+
+    clearFocus();
+    clearStatus();
+}
+
+void AtomSettings::restorePosition(
+    const glm::dvec3& position
+)
+{
+    for (int i = 0; i < 3; ++i)
+        coordinates[i] = formatCoordinate(position[i]);
 }
 
 void AtomSettings::activate(Control control)
 {
     switch (control)
     {
+        case Control::AtomEditTab:
+            activeTab = Tab::Edit;
+            clearFocus();
+            return;
+
+        case Control::AtomElectronicTab:
+            activeTab = Tab::Electronic;
+            clearFocus();
+            return;
+
         case Control::AtomPrevious:
             changeSpecies(-1);
             return;
@@ -365,29 +342,51 @@ void AtomSettings::activate(Control control)
 
         case Control::AtomSpecies:
             activeField = 3;
-            break;
-
-        case Control::AtomX:
-            activeField = 0;
-            break;
-
-        case Control::AtomY:
-            activeField = 1;
-            break;
-
-        case Control::AtomZ:
-            activeField = 2;
-            break;
+            replaceOnInput = true;
+            clearStatus();
+            return;
 
         default:
-            clearFocus();
-            return;
+            break;
     }
 
-    replaceOnInput = true;
+    if (activeTab != Tab::Edit)
+        return;
 
-    status.clear();
-    statusError = false;
+    if (isMovementControl(control))
+    {
+        movePosition(control);
+        return;
+    }
+
+    for (int i = 0; i < 4; ++i)
+    {
+        if (control == stepControls[i])
+        {
+            movementStep = stepValues[i];
+            clearFocus();
+            return;
+        }
+    }
+
+    if (control == Control::AtomResetPosition)
+    {
+        resetPosition();
+        return;
+    }
+
+    for (int i = 0; i < 3; ++i)
+    {
+        if (control == coordinateControls[i])
+        {
+            activeField = i;
+            replaceOnInput = true;
+            clearStatus();
+            return;
+        }
+    }
+
+    clearFocus();
 }
 
 std::string* AtomSettings::getActiveValue()
@@ -395,8 +394,12 @@ std::string* AtomSettings::getActiveValue()
     if (activeField == 3)
         return &speciesValue;
 
-    if (activeField >= 0 && activeField < 3)
+    if (activeTab == Tab::Edit &&
+        activeField >= 0 &&
+        activeField < 3)
+    {
         return &coordinates[activeField];
+    }
 
     return nullptr;
 }
@@ -410,24 +413,7 @@ void AtomSettings::insertCharacter(
     if (!value)
         return;
 
-    const bool digit =
-        codepoint >= '0' && codepoint <= '9';
-
     const bool speciesField = activeField == 3;
-
-    if (speciesField && !digit)
-        return;
-
-    if (!speciesField &&
-        !digit &&
-        codepoint != '-' &&
-        codepoint != '+' &&
-        codepoint != '.' &&
-        codepoint != 'e' &&
-        codepoint != 'E')
-    {
-        return;
-    }
 
     std::string candidate = replaceOnInput
         ? std::string{}
@@ -439,51 +425,22 @@ void AtomSettings::insertCharacter(
     if (candidate.size() >= maximumLength)
         return;
 
-    if (!speciesField)
+    if (speciesField)
     {
-        const auto exponent = candidate.find_first_of("eE");
-
-        if (codepoint == '-' || codepoint == '+')
-        {
-            const bool initialSign = candidate.empty();
-
-            const bool exponentSign =
-                !candidate.empty() &&
-                (candidate.back() == 'e' ||
-                 candidate.back() == 'E');
-
-            if (!initialSign && !exponentSign)
-                return;
-        }
-
-        if (codepoint == '.')
-        {
-            if (candidate.find('.') != std::string::npos ||
-                exponent != std::string::npos)
-            {
-                return;
-            }
-        }
-
-        if (codepoint == 'e' || codepoint == 'E')
-        {
-            if (exponent != std::string::npos ||
-                candidate.find_first_of("0123456789") ==
-                    std::string::npos)
-            {
-                return;
-            }
-        }
+        if (codepoint < '0' || codepoint > '9')
+            return;
+    }
+    else if (!validCoordinateCharacter(candidate, codepoint))
+    {
+        return;
     }
 
     candidate += static_cast<char>(codepoint);
 
     *value = candidate;
-
     replaceOnInput = false;
 
-    status.clear();
-    statusError = false;
+    clearStatus();
 
     if (speciesField)
         synchronizeSpecies();
@@ -506,8 +463,7 @@ void AtomSettings::backspace()
         value->pop_back();
     }
 
-    status.clear();
-    statusError = false;
+    clearStatus();
 
     if (activeField == 3)
         synchronizeSpecies();
@@ -521,7 +477,10 @@ void AtomSettings::clearFocus()
 
 bool AtomSettings::hasFocus() const
 {
-    return activeField >= 0;
+    return activeField == 3 ||
+           (activeTab == Tab::Edit &&
+            activeField >= 0 &&
+            activeField < 3);
 }
 
 bool AtomSettings::getAtom(
@@ -553,11 +512,6 @@ bool AtomSettings::getAtom(
     return true;
 }
 
-std::uint64_t AtomSettings::getEditingId() const
-{
-    return editingId;
-}
-
 void AtomSettings::setStatus(
     const std::string& message,
     bool error
@@ -567,367 +521,8 @@ void AtomSettings::setStatus(
     statusError = error;
 }
 
-void AtomSettings::render(
-    const Rect& bounds,
-    const ControlState& controls,
-    Tool tool,
-    const AtomicScene& scene,
-    const TextRenderer& text,
-    int framebufferWidth,
-    int framebufferHeight
-) const
+void AtomSettings::clearStatus()
 {
-    if (tool != Tool::AddAtom &&
-        tool != Tool::EditAtom)
-    {
-        return;
-    }
-
-    if (bounds.width <= 0 || bounds.height <= 0)
-        return;
-
-    const bool editing = tool == Tool::EditAtom;
-
-    const int top = bounds.y + bounds.height;
-
-    const auto restoreScissor = [&]()
-    {
-        glScissor(
-            bounds.x,
-            bounds.y,
-            bounds.width,
-            bounds.height
-        );
-    };
-
-    const auto draw = [&](
-        const std::string& value,
-        float x,
-        float y,
-        float size,
-        float r = 0.85f,
-        float g = 0.85f,
-        float b = 0.85f
-    )
-    {
-        if (y < bounds.y || y >= top)
-            return;
-
-        restoreScissor();
-
-        text.render(
-            value,
-            x,
-            y,
-            size,
-            framebufferWidth,
-            framebufferHeight,
-            r,
-            g,
-            b
-        );
-    };
-
-    const auto button = [&](
-        const Rect& rect,
-        Control control,
-        const std::string& label
-    )
-    {
-        if (!isVisible(bounds, rect))
-            return;
-
-        const float brightness =
-            controls.pressed == control ? 0.40f :
-            controls.hovered == control ? 0.30f :
-            0.20f;
-
-        Panel::renderRectangle(
-            rect,
-            brightness,
-            brightness,
-            brightness
-        );
-
-        const float size = 18.0f;
-
-        draw(
-            label,
-            rect.centerX() -
-                text.measure(label, size) * 0.5f,
-            rect.y + 7.0f,
-            size
-        );
-    };
-
-    const auto field = [&](
-        const Rect& rect,
-        Control control,
-        const std::string& value,
-        bool active
-    )
-    {
-        if (!isVisible(bounds, rect))
-            return;
-
-        const float border =
-            active ? 0.65f :
-            controls.hovered == control ? 0.40f :
-            0.25f;
-
-        Panel::renderRectangle(
-            rect,
-            border,
-            border,
-            border
-        );
-
-        const Rect interior{
-            rect.x + 1,
-            rect.y + 1,
-            rect.width - 2,
-            rect.height - 2
-        };
-
-        if (interior.width <= 0 ||
-            interior.height <= 0)
-        {
-            return;
-        }
-
-        Panel::renderRectangle(
-            interior,
-            0.08f,
-            0.08f,
-            0.08f
-        );
-
-        glScissor(
-            interior.x,
-            interior.y,
-            interior.width,
-            interior.height
-        );
-
-        const std::string displayed =
-            value + (active ? "|" : "");
-
-        const float size = 18.0f;
-
-        const float available =
-            static_cast<float>(
-                std::max(0, interior.width - 14)
-            );
-
-        const float measured =
-            text.measure(displayed, size);
-
-        const float offset = active
-            ? std::max(0.0f, measured - available)
-            : 0.0f;
-
-        text.render(
-            displayed,
-            rect.x + 8.0f - offset,
-            rect.y + 7.0f,
-            size,
-            framebufferWidth,
-            framebufferHeight
-        );
-
-        restoreScissor();
-    };
-
-    draw(
-        editing ? "EDIT ATOM" : "ADD ATOM",
-        bounds.x + 20.0f,
-        top - 58.0f,
-        25.0f
-    );
-
-    if (editing && !scene.findAtom(editingId))
-    {
-        draw(
-            "Atom not available",
-            bounds.x + 20.0f,
-            top - 90.0f,
-            18.0f,
-            1.0f,
-            0.3f,
-            0.3f
-        );
-
-        restoreScissor();
-
-        return;
-    }
-
-    if (editing)
-    {
-        const std::string label =
-            "ID: " + std::to_string(editingId);
-
-        draw(
-            label,
-            bounds.x + bounds.width -
-                text.measure(label, 18.0f) - 20.0f,
-            top - 58.0f,
-            18.0f,
-            0.95f,
-            0.80f,
-            0.35f
-        );
-    }
-
-    draw(
-        "Species ID",
-        bounds.x + 20.0f,
-        top - 84.0f,
-        18.0f
-    );
-
-    button(
-        getPreviousRect(bounds),
-        Control::AtomPrevious,
-        "<"
-    );
-
-    button(
-        getNextRect(bounds),
-        Control::AtomNext,
-        ">"
-    );
-
-    field(
-        getSpeciesRect(bounds),
-        Control::AtomSpecies,
-        speciesValue,
-        activeField == 3
-    );
-
-    const auto* species = getSelectedSpecies();
-
-    if (species)
-    {
-        draw(
-            species->symbol,
-            bounds.x + 20.0f,
-            top - 155.0f,
-            26.0f
-        );
-
-        draw(
-            species->name,
-            bounds.x + 20.0f,
-            top - 180.0f,
-            20.0f
-        );
-
-        draw(
-            "Protons: " +
-                std::to_string(species->protons),
-            bounds.x + 20.0f,
-            top - 205.0f,
-            18.0f,
-            0.15f,
-            0.45f,
-            1.0f
-        );
-
-        draw(
-            "Neutrons: " +
-                std::to_string(species->neutrons),
-            bounds.x + 20.0f,
-            top - 227.0f,
-            18.0f,
-            1.0f,
-            1.0f,
-            1.0f
-        );
-
-        draw(
-            "Electrons: " +
-                std::to_string(species->electrons),
-            bounds.x + 20.0f,
-            top - 249.0f,
-            18.0f,
-            1.0f,
-            0.15f,
-            0.15f
-        );
-
-        const int charge =
-            species->protons - species->electrons;
-
-        draw(
-            "Charge: " + formatCharge(charge),
-            bounds.x + 170.0f,
-            top - 205.0f,
-            18.0f
-        );
-    }
-    else
-    {
-        draw(
-            "Invalid species ID",
-            bounds.x + 20.0f,
-            top - 155.0f,
-            18.0f,
-            1.0f,
-            0.3f,
-            0.3f
-        );
-    }
-
-    draw(
-        "Position (Angstrom)",
-        bounds.x + 20.0f,
-        top - 286.0f,
-        18.0f
-    );
-
-    for (int i = 0; i < 3; ++i)
-    {
-        const Rect rect = getFieldRect(bounds, i);
-
-        const glm::vec3& color = coordinateColors[i];
-
-        draw(
-            coordinateLabels[i],
-            bounds.x + 30.0f,
-            rect.y + 7.0f,
-            20.0f,
-            color.r,
-            color.g,
-            color.b
-        );
-
-        field(
-            rect,
-            coordinateControls[i],
-            coordinates[i],
-            activeField == i
-        );
-    }
-
-    button(
-        getActionRect(bounds),
-        editing ? Control::AtomApply : Control::AtomAdd,
-        editing ? "Apply changes" : "Add Atom"
-    );
-
-    if (!status.empty())
-    {
-        draw(
-            status,
-            bounds.x + 20.0f,
-            top - 492.0f,
-            18.0f,
-            statusError ? 1.0f : 0.3f,
-            statusError ? 0.3f : 0.9f,
-            0.3f
-        );
-    }
-
-    restoreScissor();
+    status.clear();
+    statusError = false;
 }
