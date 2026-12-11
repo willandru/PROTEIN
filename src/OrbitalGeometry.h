@@ -1,3 +1,4 @@
+
 #pragma once
 
 #include "AtomicCatalog.h"
@@ -6,7 +7,6 @@
 
 #include <cstddef>
 #include <vector>
-
 
 struct Orbital
 {
@@ -30,10 +30,19 @@ struct Orbital
         return electrons > 0;
     }
 
+    bool vacant() const noexcept
+    {
+        return electrons == 0;
+    }
+
     int vacancyCount() const noexcept
     {
         return 2 - electrons;
     }
+
+    std::size_t cloudPointCount() const noexcept;
+
+    std::size_t cloudCapacity() const noexcept;
 
     glm::mat4 modelMatrix(
         const glm::vec3& center
@@ -43,7 +52,6 @@ struct Orbital
         std::size_t slot
     ) const;
 };
-
 
 class OrbitalGeometry
 {
@@ -64,6 +72,22 @@ public:
 
     const AtomicGeometryResource* getUnitSphere()
         const noexcept;
+
+    const AtomicGeometryResource* getNucleus(
+        const AtomicSpecies& species
+    ) const noexcept;
+
+    const AtomicGeometryResource* getTotalDensity(
+        const AtomicSpecies& species
+    ) const noexcept;
+
+    const AtomicGeometryResource* getFieldResource(
+        const AtomicSpecies& species
+    ) const noexcept;
+
+    const AtomicFieldParameters* getFields(
+        const AtomicSpecies& species
+    ) const noexcept;
 
     bool supports(
         const AtomicSpecies& species

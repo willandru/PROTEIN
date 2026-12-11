@@ -1,9 +1,19 @@
+
 #pragma once
 
 #include "AtomicScene.h"
 #include "OrbitalGeometry.h"
 #include "AtomicMesh.h"
 #include "AtomicShader.h"
+
+#include "AtomicSphereRenderer1.h"
+#include "AtomicShellsRenderer2.h"
+#include "AtomicOrbitalsRenderer3.h"
+#include "AtomicProbabilityCloudRenderer4.h"
+#include "AtomicTotalDensityRenderer5.h"
+
+#include "AtomicNucleusRenderer.h"
+#include "AtomicMarkersRenderer.h"
 
 #include <glm/glm.hpp>
 
@@ -15,10 +25,12 @@ enum class AtomicRenderMode : int
 {
     AtomicSphere = 1,
     Shells = 2,
-    Subshells = 3,
     Orbitals = 4,
     ProbabilityCloud = 5,
-    TotalDensity = 6
+    TotalDensity = 6,
+
+    // Temporary compatibility with the current interface.
+    Subshells = 3
 };
 
 enum class AtomicRadiusMode : int
@@ -49,6 +61,15 @@ struct AtomicRenderSettings
     float surfaceOpacity = 0.30f;
     float cloudOpacity = 0.13f;
     float pointSize = 2.0f;
+
+    float contourOpacity = 0.90f;
+    float contourWidth = 1.5f;
+
+    float electronMarkerSize = 6.0f;
+    float vacancyMarkerSize = 6.0f;
+
+    bool surfaceLighting = true;
+    bool showOrbitalPhase = true;
 };
 
 class AtomRenderer
@@ -100,47 +121,62 @@ public:
     ) const noexcept;
 
 private:
-    struct Marker
+    struct OrbitalExtent
     {
-        glm::vec3 position{0.0f};
-        glm::vec4 color{1.0f};
-    };
-
-    struct OrbitalInstance
-    {
-        const AtomicOrbital* data = nullptr;
-
-        int electrons = 0;
-        int surfaceId = 0;
-        int cloudId = 0;
-
-        glm::mat4 transform{1.0f};
+        float surface = 0.0f;
+        float cloud = 0.0f;
     };
 
     struct SpeciesGeometry
     {
         const AtomicSpecies* species = nullptr;
 
-        float displayRadius = 0.0f;
-        float electronMarkerRadius = 0.0f;
-        float vacancyMarkerRadius = 0.0f;
+        std::vector<Orbital> orbitals;
 
-        std::vector<OrbitalInstance> orbitals;
-        std::vector<Marker> nucleons;
+        std::vector<OrbitalExtent> orbitalExtents;
 
-        AtomicMesh electronMarkers;
-        AtomicMesh vacancyMarkers;
+        AtomicMarkersRenderer::Geometry markers;
+
+        float nuclearExtent = 0.0f;
+
+        float densityExtent = 0.0f;
+
+        float electronMarkerExtent = 0.0f;
+
+        float occupiedVacancyExtent = 0.0f;
+
+        float emptyVacancyExtent = 0.0f;
     };
+
+    // Shared geometry and GPU resources.
 
     OrbitalGeometry geometry;
 
     AtomicShader shader;
+
     AtomicMesh unitSphere;
 
     std::unordered_map<int, AtomicMesh> resources;
 
-    std::unordered_map<int, SpeciesGeometry>
-        speciesData;
+    std::unordered_map<int, SpeciesGeometry> speciesData;
+
+    // Specialized electronic renderers.
+
+    AtomicSphereRenderer1 sphereRenderer;
+
+    AtomicShellsRenderer2 shellsRenderer;
+
+    AtomicOrbitalsRenderer3 orbitalsRenderer;
+
+    AtomicProbabilityCloudRenderer4 cloudRenderer;
+
+    AtomicTotalDensityRenderer5 densityRenderer;
+
+    // Complementary renderers.
+
+    AtomicNucleusRenderer nucleusRenderer;
+
+    AtomicMarkersRenderer markersRenderer;
 
     AtomicRenderSettings settings;
 
@@ -152,29 +188,11 @@ private:
         const AtomicCatalog& catalog
     );
 
+    void prepareExtents(
+        SpeciesGeometry& data
+    ) const;
+
     void cleanup() noexcept;
-
-    void draw(
-        const AtomicMesh& mesh,
-        AtomicShader::Parameters parameters
-    ) const;
-
-    void drawSphere(
-        const glm::vec3& center,
-        float radius,
-        const glm::vec4& color,
-        float opacity,
-        bool lighting = true
-    ) const;
-
-    void drawResource(
-        int geometryId,
-        const glm::mat4& transform,
-        const glm::vec4& color,
-        float opacity,
-        float pointSize,
-        bool usePhase
-    ) const;
 
     void renderNucleus(
         const SpeciesGeometry& data,
@@ -195,14 +213,24 @@ private:
         const AtomicScene& scene
     ) const;
 
-    float selectRadius(
-        const AtomicRadii& radii
+    float getResourceExtent(
+        const AtomicGeometryResource& resource,
+        unsigned int depth = 0
     ) const noexcept;
 
-    float selectAtomicRadius(
-        const SpeciesGeometry& data
-    ) const noexcept;
+    static float getPointExtent(
+        const AtomicGeometryResource& resource,
+        std::size_t pointCount
+    ) noexcept;
 
-    static glm::vec4 shellColor(int n);
-    static glm::vec4 subshellColor(int l);
+    static bool markerMode(
+        AtomicRenderMode mode
+    ) noexcept;
+
+    static AtomicRenderMode normalizeMode(
+        AtomicRenderMode mode
+    ) noexcept;
+
+    AtomicSphereRenderer1::RadiusMode
+        getSphereRadiusMode() const noexcept;
 };

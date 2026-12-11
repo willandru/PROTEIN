@@ -1,9 +1,13 @@
+
 #include "AtomicShader.h"
 
 #include <glad/glad.h>
+
+#include <glm/gtc/matrix_inverse.hpp>
 #include <glm/gtc/type_ptr.hpp>
 
 #include <algorithm>
+#include <cmath>
 #include <iostream>
 #include <string>
 
@@ -18,10 +22,12 @@ namespace
 
         uniform mat4 uViewProjection;
         uniform mat4 uModel;
+        uniform mat3 uNormalMatrix;
 
         uniform float uPointSize;
         uniform bool uReverseNormal;
 
+        out vec3 vWorldPosition;
         out vec3 vNormal;
         out float vPhase;
 
@@ -30,11 +36,13 @@ namespace
             vec4 worldPosition =
                 uModel * vec4(aPosition, 1.0);
 
+            vWorldPosition = worldPosition.xyz;
+
             gl_Position =
                 uViewProjection * worldPosition;
 
             vec3 normal =
-                mat3(uModel) * aNormal;
+                uNormalMatrix * aNormal;
 
             float magnitude = length(normal);
 
@@ -54,31 +62,81 @@ namespace
     constexpr const char* FRAGMENT_SHADER = R"GLSL(
         #version 330 core
 
+        in vec3 vWorldPosition;
         in vec3 vNormal;
         in float vPhase;
 
         uniform vec4 uColor;
+        uniform vec4 uViewOrigin;
+
         uniform float uOpacity;
 
         uniform bool uPointMode;
         uniform bool uLighting;
         uniform bool uUsePhase;
 
+        uniform bool uContourMode;
+        uniform float uContourWidth;
+
         out vec4 fragmentColor;
+
+        vec3 safeNormalize(vec3 vector)
+        {
+            float magnitude = length(vector);
+
+            return magnitude > 0.000001
+                ? vector / magnitude
+                : vec3(0.0, 0.0, 1.0);
+        }
+
+        vec3 phaseColor(float phase, vec3 baseColor)
+        {
+            if (phase > 0.1)
+                return vec3(0.18, 0.42, 0.95);
+
+            if (phase < -0.1)
+                return vec3(0.95, 0.22, 0.20);
+
+            return baseColor;
+        }
+
+        float contourCoverage(vec3 normal)
+        {
+            vec3 viewDirection =
+                safeNormalize(
+                    uViewOrigin.xyz -
+                    vWorldPosition * uViewOrigin.w
+                );
+
+            float facing =
+                dot(normal, viewDirection);
+
+            float derivative =
+                max(fwidth(facing), 0.00001);
+
+            float width =
+                max(uContourWidth, 0.5) *
+                derivative;
+
+            float distanceToContour =
+                abs(facing);
+
+            return 1.0 - smoothstep(
+                max(width - derivative * 0.5, 0.0),
+                width + derivative * 0.5,
+                distanceToContour
+            );
+        }
 
         void main()
         {
             vec3 color = uColor.rgb;
-            float alpha = uColor.a * uOpacity;
+
+            float alpha =
+                clamp(uColor.a * uOpacity, 0.0, 1.0);
 
             if (uUsePhase)
-            {
-                if (vPhase > 0.1)
-                    color = vec3(0.18, 0.42, 0.95);
-
-                else if (vPhase < -0.1)
-                    color = vec3(0.95, 0.22, 0.20);
-            }
+                color = phaseColor(vPhase, color);
 
             if (uPointMode)
             {
@@ -120,31 +178,122 @@ namespace
                     );
                 }
             }
-            else if (uLighting)
+            else
             {
                 vec3 normal =
-                    normalize(vNormal);
+                    safeNormalize(vNormal);
 
-                vec3 lightDirection =
-                    normalize(
-                        vec3(0.45, 0.65, 1.0)
-                    );
+                if (uContourMode)
+                {
+                    float coverage =
+                        contourCoverage(normal);
 
-                float diffuse =
-                    abs(
-                        dot(normal, lightDirection)
-                    );
+                    alpha *= coverage;
+                }
+                else if (uLighting)
+                {
+                    vec3 lightDirection =
+                        normalize(
+                            vec3(0.45, 0.65, 1.0)
+                        );
 
-                float intensity =
-                    0.35 + 0.65 * diffuse;
+                    float diffuse =
+                        abs(
+                            dot(normal, lightDirection)
+                        );
 
-                color *= intensity;
+                    float intensity =
+                        0.35 + 0.65 * diffuse;
+
+                    color *= intensity;
+                }
             }
+
+            if (alpha <= 0.001)
+                discard;
 
             fragmentColor =
                 vec4(color, alpha);
         }
     )GLSL";
+
+    glm::mat3 calculateNormalMatrix(
+        const glm::mat4& model
+    ) noexcept
+    {
+        const glm::mat3 linear(model);
+
+        const float determinant =
+            glm::determinant(linear);
+
+        if (
+            !std::isfinite(determinant) ||
+            determinant == 0.0f
+        )
+        {
+            return glm::mat3(1.0f);
+        }
+
+        return glm::inverseTranspose(linear);
+    }
+
+    glm::vec4 calculateViewOrigin(
+        const glm::mat4& viewProjection
+    ) noexcept
+    {
+        const float determinant =
+            glm::determinant(viewProjection);
+
+        if (
+            !std::isfinite(determinant) ||
+            determinant == 0.0f
+        )
+        {
+            return glm::vec4(
+                0.0f,
+                0.0f,
+                1.0f,
+                0.0f
+            );
+        }
+
+        glm::vec4 origin =
+            glm::inverse(viewProjection) *
+            glm::vec4(0.0f, 0.0f, 1.0f, 0.0f);
+
+        const float magnitude =
+            std::max({
+                std::abs(origin.x),
+                std::abs(origin.y),
+                std::abs(origin.z),
+                std::abs(origin.w)
+            });
+
+        if (
+            !std::isfinite(magnitude) ||
+            magnitude == 0.0f
+        )
+        {
+            return glm::vec4(
+                0.0f,
+                0.0f,
+                1.0f,
+                0.0f
+            );
+        }
+
+        return origin / magnitude;
+    }
+
+    float finiteOr(
+        float value,
+        float fallback
+    ) noexcept
+    {
+        return std::isfinite(value)
+            ? value
+            : fallback;
+    }
 }
 
 AtomicShader::~AtomicShader()
@@ -313,10 +462,22 @@ void AtomicShader::locateUniforms() noexcept
             "uViewProjection"
         );
 
+    locations.viewOrigin =
+        glGetUniformLocation(
+            program,
+            "uViewOrigin"
+        );
+
     locations.model =
         glGetUniformLocation(
             program,
             "uModel"
+        );
+
+    locations.normalMatrix =
+        glGetUniformLocation(
+            program,
+            "uNormalMatrix"
         );
 
     locations.color =
@@ -360,6 +521,18 @@ void AtomicShader::locateUniforms() noexcept
             program,
             "uReverseNormal"
         );
+
+    locations.contourMode =
+        glGetUniformLocation(
+            program,
+            "uContourMode"
+        );
+
+    locations.contourWidth =
+        glGetUniformLocation(
+            program,
+            "uContourWidth"
+        );
 }
 
 void AtomicShader::bind() const noexcept
@@ -371,11 +544,23 @@ void AtomicShader::setViewProjection(
     const glm::mat4& matrix
 ) const noexcept
 {
+    if (!isValid())
+        return;
+
+    const glm::vec4 viewOrigin =
+        calculateViewOrigin(matrix);
+
     glUniformMatrix4fv(
         locations.viewProjection,
         1,
         GL_FALSE,
         glm::value_ptr(matrix)
+    );
+
+    glUniform4fv(
+        locations.viewOrigin,
+        1,
+        glm::value_ptr(viewOrigin)
     );
 }
 
@@ -383,11 +568,26 @@ void AtomicShader::apply(
     const Parameters& parameters
 ) const noexcept
 {
+    if (!isValid())
+        return;
+
+    const glm::mat3 normalMatrix =
+        calculateNormalMatrix(
+            parameters.model
+        );
+
     glUniformMatrix4fv(
         locations.model,
         1,
         GL_FALSE,
         glm::value_ptr(parameters.model)
+    );
+
+    glUniformMatrix3fv(
+        locations.normalMatrix,
+        1,
+        GL_FALSE,
+        glm::value_ptr(normalMatrix)
     );
 
     glUniform4fv(
@@ -398,12 +598,19 @@ void AtomicShader::apply(
 
     glUniform1f(
         locations.opacity,
-        parameters.opacity
+        std::clamp(
+            finiteOr(parameters.opacity, 1.0f),
+            0.0f,
+            1.0f
+        )
     );
 
     glUniform1f(
         locations.pointSize,
-        parameters.pointSize
+        std::max(
+            finiteOr(parameters.pointSize, 1.0f),
+            1.0f
+        )
     );
 
     glUniform1i(
@@ -425,6 +632,20 @@ void AtomicShader::apply(
         locations.reverseNormal,
         parameters.reverseNormal
     );
+
+    glUniform1i(
+        locations.contourMode,
+        parameters.contourMode
+    );
+
+    glUniform1f(
+        locations.contourWidth,
+        std::clamp(
+            finiteOr(parameters.contourWidth, 1.5f),
+            0.5f,
+            8.0f
+        )
+    );
 }
 
 void AtomicShader::clear() noexcept
@@ -433,6 +654,7 @@ void AtomicShader::clear() noexcept
         glDeleteProgram(program);
 
     program = 0;
+
     locations = Locations{};
 }
 

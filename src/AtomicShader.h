@@ -1,3 +1,4 @@
+
 #pragma once
 
 #include <glm/glm.hpp>
@@ -17,6 +18,9 @@ public:
         bool lighting = false;
         bool usePhase = false;
         bool reverseNormal = false;
+
+        bool contourMode = false;
+        float contourWidth = 1.5f;
     };
 
     AtomicShader() = default;
@@ -44,14 +48,22 @@ private:
     struct Locations
     {
         int viewProjection = -1;
+        int viewOrigin = -1;
+
         int model = -1;
+        int normalMatrix = -1;
+
         int color = -1;
         int opacity = -1;
         int pointSize = -1;
+
         int pointMode = -1;
         int lighting = -1;
         int usePhase = -1;
         int reverseNormal = -1;
+
+        int contourMode = -1;
+        int contourWidth = -1;
     };
 
     unsigned int program = 0;

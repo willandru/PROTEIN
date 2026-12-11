@@ -1,129 +1,23 @@
+
 #include "AtomRenderer.h"
 
 #include <glad/glad.h>
 
 #include <algorithm>
-#include <array>
 #include <cmath>
 #include <iostream>
-#include <optional>
 #include <stdexcept>
+#include <utility>
 
 namespace
 {
-    constexpr float ELECTRON_MARKER_SIZE = 6.0f;
-    constexpr float VACANCY_MARKER_SIZE = 6.0f;
-
-    constexpr float VACANT_SURFACE_FACTOR = 0.35f;
-    constexpr float VACANT_CLOUD_FACTOR = 0.30f;
+    constexpr unsigned int MAX_REFERENCE_DEPTH = 8;
 
     constexpr float SELECTION_RADIUS = 0.1f;
-
-    const glm::vec4 PROTON_COLOR(
-        0.12f, 0.35f, 1.0f, 1.0f
-    );
-
-    const glm::vec4 NEUTRON_COLOR(
-        0.95f, 0.95f, 0.95f, 1.0f
-    );
-
-    const glm::vec4 ELECTRON_COLOR(
-        1.0f, 0.08f, 0.08f, 1.0f
-    );
-
-    const glm::vec4 VACANCY_COLOR(
-        0.0f, 0.0f, 0.0f, 1.0f
-    );
-
-    const glm::vec4 DENSITY_COLOR(
-        0.55f, 0.35f, 0.85f, 1.0f
-    );
-
-    const glm::vec4 CLOUD_COLOR(
-        0.65f, 0.55f, 0.95f, 1.0f
-    );
-
-    const glm::vec4 ATOMIC_COLOR(
-        0.45f, 0.65f, 0.85f, 1.0f
-    );
 
     const glm::vec4 SELECTION_COLOR(
         1.0f, 0.85f, 0.20f, 1.0f
     );
-
-    const glm::vec4 POSITIVE_PHASE_COLOR(
-        0.18f, 0.42f, 0.95f, 1.0f
-    );
-
-    const glm::vec4 NEGATIVE_PHASE_COLOR(
-        0.95f, 0.22f, 0.20f, 1.0f
-    );
-
-    glm::mat4 translation(
-        const glm::vec3& position
-    ) noexcept
-    {
-        glm::mat4 result(1.0f);
-
-        result[3] = glm::vec4(
-            position,
-            1.0f
-        );
-
-        return result;
-    }
-
-    glm::mat4 uniformScale(
-        float scale
-    ) noexcept
-    {
-        glm::mat4 result(1.0f);
-
-        result[0][0] = scale;
-        result[1][1] = scale;
-        result[2][2] = scale;
-
-        return result;
-    }
-
-    float optionalRadius(
-        const std::optional<double>& radius,
-        float fallback
-    ) noexcept
-    {
-        return radius
-            ? static_cast<float>(*radius)
-            : fallback;
-    }
-
-    bool markerMode(
-        AtomicRenderMode mode
-    ) noexcept
-    {
-        return
-            mode == AtomicRenderMode::Shells ||
-            mode == AtomicRenderMode::Subshells ||
-            mode == AtomicRenderMode::Orbitals ||
-            mode == AtomicRenderMode::ProbabilityCloud;
-    }
-
-    bool visibleOccupation(
-        int electrons,
-        bool showVacant
-    ) noexcept
-    {
-        return electrons > 0 || showVacant;
-    }
-
-    float surfaceOpacity(
-        int electrons,
-        float opacity
-    ) noexcept
-    {
-        return electrons > 0
-            ? opacity
-            : opacity * VACANT_SURFACE_FACTOR;
-    }
 
     float sanitize(
         float value,
@@ -137,77 +31,68 @@ namespace
             : fallback;
     }
 
+    float positiveValue(double value) noexcept
+    {
+        if (!std::isfinite(value) || value <= 0.0)
+            return 0.0f;
+
+        const float result =
+            static_cast<float>(value);
+
+        return std::isfinite(result)
+            ? result
+            : 0.0f;
+    }
+
     class RenderState
     {
     public:
         RenderState() noexcept
         {
-            depthTest =
-                glIsEnabled(GL_DEPTH_TEST);
-
-            blend =
-                glIsEnabled(GL_BLEND);
-
-            cull =
-                glIsEnabled(GL_CULL_FACE);
+            depthTest = glIsEnabled(GL_DEPTH_TEST);
+            blend = glIsEnabled(GL_BLEND);
+            cull = glIsEnabled(GL_CULL_FACE);
 
             pointSize =
                 glIsEnabled(GL_PROGRAM_POINT_SIZE);
 
+            glGetIntegerv(GL_CURRENT_PROGRAM, &program);
+            glGetIntegerv(GL_VERTEX_ARRAY_BINDING, &vao);
+
+            glGetBooleanv(GL_DEPTH_WRITEMASK, &depthMask);
+            glGetIntegerv(GL_DEPTH_FUNC, &depthFunction);
+
             glGetIntegerv(
-                GL_CURRENT_PROGRAM,
-                &program
+                GL_BLEND_SRC_RGB, &blendSourceRGB
             );
 
             glGetIntegerv(
-                GL_VERTEX_ARRAY_BINDING,
-                &vao
-            );
-
-            glGetBooleanv(
-                GL_DEPTH_WRITEMASK,
-                &depthMask
+                GL_BLEND_DST_RGB, &blendDestinationRGB
             );
 
             glGetIntegerv(
-                GL_BLEND_SRC_RGB,
-                &blendSourceRGB
+                GL_BLEND_SRC_ALPHA, &blendSourceAlpha
             );
 
             glGetIntegerv(
-                GL_BLEND_DST_RGB,
-                &blendDestinationRGB
+                GL_BLEND_DST_ALPHA, &blendDestinationAlpha
             );
 
             glGetIntegerv(
-                GL_BLEND_SRC_ALPHA,
-                &blendSourceAlpha
+                GL_BLEND_EQUATION_RGB, &blendEquationRGB
             );
 
             glGetIntegerv(
-                GL_BLEND_DST_ALPHA,
-                &blendDestinationAlpha
+                GL_BLEND_EQUATION_ALPHA, &blendEquationAlpha
             );
 
-            glGetIntegerv(
-                GL_BLEND_EQUATION_RGB,
-                &blendEquationRGB
-            );
-
-            glGetIntegerv(
-                GL_BLEND_EQUATION_ALPHA,
-                &blendEquationAlpha
-            );
-
-            glGetIntegerv(
-                GL_POLYGON_MODE,
-                polygonMode
-            );
+            glGetIntegerv(GL_POLYGON_MODE, polygonMode);
         }
 
         ~RenderState()
         {
             glDepthMask(depthMask);
+            glDepthFunc(depthFunction);
 
             glBlendFuncSeparate(
                 blendSourceRGB,
@@ -221,25 +106,10 @@ namespace
                 blendEquationAlpha
             );
 
-            restore(
-                GL_DEPTH_TEST,
-                depthTest
-            );
-
-            restore(
-                GL_BLEND,
-                blend
-            );
-
-            restore(
-                GL_CULL_FACE,
-                cull
-            );
-
-            restore(
-                GL_PROGRAM_POINT_SIZE,
-                pointSize
-            );
+            restore(GL_DEPTH_TEST, depthTest);
+            restore(GL_BLEND, blend);
+            restore(GL_CULL_FACE, cull);
+            restore(GL_PROGRAM_POINT_SIZE, pointSize);
 
             glPolygonMode(
                 GL_FRONT_AND_BACK,
@@ -256,16 +126,22 @@ namespace
         }
 
         RenderState(const RenderState&) = delete;
-        RenderState& operator=(const RenderState&) = delete;
+
+        RenderState& operator=(
+            const RenderState&
+        ) = delete;
 
     private:
         GLint program = 0;
         GLint vao = 0;
 
-        GLint blendSourceRGB = 0;
-        GLint blendDestinationRGB = 0;
-        GLint blendSourceAlpha = 0;
-        GLint blendDestinationAlpha = 0;
+        GLint depthFunction = GL_LESS;
+
+        GLint blendSourceRGB = GL_ONE;
+        GLint blendDestinationRGB = GL_ZERO;
+
+        GLint blendSourceAlpha = GL_ONE;
+        GLint blendDestinationAlpha = GL_ZERO;
 
         GLint blendEquationRGB = GL_FUNC_ADD;
         GLint blendEquationAlpha = GL_FUNC_ADD;
@@ -276,6 +152,7 @@ namespace
         };
 
         GLboolean depthMask = GL_TRUE;
+
         GLboolean depthTest = GL_FALSE;
         GLboolean blend = GL_FALSE;
         GLboolean cull = GL_FALSE;
@@ -321,10 +198,9 @@ bool AtomRenderer::initialize(
             );
         }
 
-        unitSphere =
-            AtomicMesh::createUnitSphere();
+        unitSphere = AtomicMesh::createUnitSphere();
 
-        if (!unitSphere.isValid())
+        if (!unitSphere.isTriangleMesh())
         {
             throw std::runtime_error(
                 "Cannot create shared unit sphere"
@@ -336,6 +212,8 @@ bool AtomRenderer::initialize(
 
         std::cout
             << "Atomic renderer initialized\n"
+            << "Electronic renderers: 5\n"
+            << "Complementary renderers: 2\n"
             << "Species: "
             << speciesData.size() << '\n'
             << "Uploaded geometry meshes: "
@@ -347,8 +225,7 @@ bool AtomRenderer::initialize(
     {
         std::cerr
             << "Atomic renderer initialization failed: "
-            << error.what()
-            << '\n';
+            << error.what() << '\n';
 
         cleanup();
 
@@ -380,31 +257,22 @@ void AtomRenderer::uploadResources(
     const AtomicCatalog& catalog
 )
 {
-    if (!geometry.getUnitSphere())
-    {
-        throw std::runtime_error(
-            "Missing shared sphere resource"
-        );
-    }
-
     resources.reserve(
         catalog.getGeometryCount()
     );
 
-    for (
-        const auto& resource :
-        catalog.getGeometryResources()
-    )
+    for (const auto& resource :
+         catalog.getGeometryResources())
     {
-        const bool isMesh =
+        const bool triangles =
             resource.primitive ==
             AtomicGeometryPrimitive::Triangles;
 
-        const bool isCloud =
+        const bool points =
             resource.primitive ==
             AtomicGeometryPrimitive::Points;
 
-        if (!isMesh && !isCloud)
+        if (!triangles && !points)
             continue;
 
         auto mesh =
@@ -418,10 +286,19 @@ void AtomRenderer::uploadResources(
             );
         }
 
-        resources.emplace(
-            resource.geometry_id,
-            std::move(mesh)
-        );
+        const auto inserted =
+            resources.emplace(
+                resource.geometry_id,
+                std::move(mesh)
+            );
+
+        if (!inserted.second)
+        {
+            throw std::runtime_error(
+                "Duplicated geometry resource: " +
+                std::to_string(resource.geometry_id)
+            );
+        }
     }
 }
 
@@ -440,375 +317,302 @@ void AtomRenderer::prepareSpecies(
                 species.species_id
             );
 
+        if (!inserted.second)
+        {
+            throw std::runtime_error(
+                "Duplicated atomic species: " +
+                std::to_string(species.species_id)
+            );
+        }
+
         auto& data = inserted.first->second;
 
         data.species = &species;
 
-        data.displayRadius =
-            optionalRadius(
-                species.atomic_radius,
-                0.0f
-            );
-
-        const auto orbitals =
+        data.orbitals =
             geometry.generate(species);
 
-        data.orbitals.reserve(
-            orbitals.size()
-        );
+        data.markers =
+            AtomicMarkersRenderer::prepare(
+                data.orbitals
+            );
 
-        std::vector<glm::vec3>
-            electronPositions;
+        if (
+            data.markers.electronCount !=
+            static_cast<std::size_t>(species.electrons)
+        )
+        {
+            throw std::runtime_error(
+                "Invalid electron marker count: " +
+                species.symbol
+            );
+        }
 
-        std::vector<glm::vec3>
-            vacancyPositions;
+        const std::size_t vacancyCount =
+            data.markers.occupiedVacancyCount +
+            data.markers.emptyVacancyCount;
 
-        electronPositions.reserve(
-            static_cast<std::size_t>(
-                species.electrons
-            )
-        );
-
-        vacancyPositions.reserve(
+        if (
+            vacancyCount !=
             static_cast<std::size_t>(
                 species.vacancyCount()
             )
-        );
-
-        for (const auto& orbital : orbitals)
-        {
-            if (!orbital.data)
-            {
-                throw std::runtime_error(
-                    "Missing atomic orbital data"
-                );
-            }
-
-            OrbitalInstance instance;
-
-            instance.data = orbital.data;
-
-            instance.electrons =
-                orbital.electrons;
-
-            instance.surfaceId =
-                orbital.data->surface_id;
-
-            instance.cloudId =
-                orbital.data->cloud_id;
-
-            instance.transform =
-                orbital.modelMatrix(
-                    glm::vec3(0.0f)
-                );
-
-            data.orbitals.push_back(instance);
-
-            for (int slot = 0; slot < 2; ++slot)
-            {
-                const glm::vec3 position =
-                    orbital.markerPosition(
-                        static_cast<std::size_t>(
-                            slot
-                        )
-                    );
-
-                const float radius =
-                    glm::length(position);
-
-                if (slot < orbital.electrons)
-                {
-                    electronPositions.push_back(
-                        position
-                    );
-
-                    data.electronMarkerRadius =
-                        std::max(
-                            data.electronMarkerRadius,
-                            radius
-                        );
-                }
-                else
-                {
-                    vacancyPositions.push_back(
-                        position
-                    );
-
-                    data.vacancyMarkerRadius =
-                        std::max(
-                            data.vacancyMarkerRadius,
-                            radius
-                        );
-                }
-            }
-        }
-
-        data.electronMarkers =
-            AtomicMesh::createPoints(
-                electronPositions
-            );
-
-        data.vacancyMarkers =
-            AtomicMesh::createPoints(
-                vacancyPositions
-            );
-
-        const auto* nucleus =
-            geometry.find(
-                species.nuclear_geometry_id
-            );
-
-        if (!nucleus)
-        {
-            throw std::runtime_error(
-                "Missing nuclear geometry"
-            );
-        }
-
-        if (
-            nucleus->parameters.particle_types.size()
-            != nucleus->vertices.size()
         )
         {
             throw std::runtime_error(
-                "Invalid nuclear particle geometry"
+                "Invalid vacancy marker count: " +
+                species.symbol
             );
         }
 
-        data.nucleons.reserve(
-            nucleus->vertices.size()
-        );
-
-        for (
-            std::size_t i = 0;
-            i < nucleus->vertices.size();
-            ++i
-        )
-        {
-            Marker marker;
-
-            marker.position =
-                OrbitalGeometry::toVector(
-                    nucleus->vertices[i]
-                );
-
-            marker.color =
-                nucleus->parameters.particle_types[i] ==
-                    AtomicParticleType::Proton
-                ? PROTON_COLOR
-                : NEUTRON_COLOR;
-
-            data.nucleons.push_back(marker);
-        }
+        prepareExtents(data);
     }
 }
 
-void AtomRenderer::draw(
-    const AtomicMesh& mesh,
-    AtomicShader::Parameters parameters
-) const
+float AtomRenderer::getPointExtent(
+    const AtomicGeometryResource& resource,
+    std::size_t pointCount
+) noexcept
 {
-    if (
-        !mesh.isValid() ||
-        parameters.opacity <= 0.0f
-    )
+    const std::size_t count =
+        std::min(
+            pointCount,
+            resource.vertices.size()
+        );
+
+    float extent = 0.0f;
+
+    for (std::size_t i = 0; i < count; ++i)
     {
-        return;
+        const float distance =
+            glm::length(
+                OrbitalGeometry::toVector(
+                    resource.vertices[i]
+                )
+            );
+
+        if (std::isfinite(distance))
+            extent = std::max(extent, distance);
     }
 
-    parameters.pointMode =
-        mesh.isPointCloud();
-
-    shader.apply(parameters);
-
-    mesh.draw();
+    return extent;
 }
 
-void AtomRenderer::drawSphere(
-    const glm::vec3& center,
-    float radius,
-    const glm::vec4& color,
-    float opacity,
-    bool lighting
-) const
+float AtomRenderer::getResourceExtent(
+    const AtomicGeometryResource& resource,
+    unsigned int depth
+) const noexcept
 {
-    if (radius <= 0.0f)
-        return;
+    if (depth >= MAX_REFERENCE_DEPTH)
+        return 0.0f;
 
-    AtomicShader::Parameters parameters;
-
-    parameters.model =
-        translation(center) *
-        uniformScale(radius);
-
-    parameters.color = color;
-    parameters.opacity = opacity;
-    parameters.lighting = lighting;
-
-    draw(
-        unitSphere,
-        parameters
-    );
-}
-
-void AtomRenderer::drawResource(
-    int geometryId,
-    const glm::mat4& transform,
-    const glm::vec4& color,
-    float opacity,
-    float pointSize,
-    bool usePhase
-) const
-{
-    const auto* resource =
-        geometry.find(geometryId);
-
-    if (!resource || opacity <= 0.0f)
-        return;
-
-    const auto& data =
-        resource->parameters;
-
-    AtomicShader::Parameters parameters;
-
-    parameters.model = transform;
-    parameters.color = color;
-    parameters.opacity = opacity;
-    parameters.pointSize = pointSize;
-
-    switch (resource->primitive)
+    switch (resource.primitive)
     {
         case AtomicGeometryPrimitive::Triangles:
         case AtomicGeometryPrimitive::Points:
+        case AtomicGeometryPrimitive::SphereInstances:
         {
-            const auto it =
-                resources.find(geometryId);
-
-            if (it == resources.end())
-                return;
-
-            parameters.lighting =
-                resource->primitive ==
-                AtomicGeometryPrimitive::Triangles;
-
-            parameters.usePhase =
-                usePhase && resource->hasPhase();
-
-            draw(
-                it->second,
-                parameters
+            return getPointExtent(
+                resource,
+                resource.vertices.size()
             );
-
-            break;
         }
 
         case AtomicGeometryPrimitive::AnalyticSphere:
         {
-            if (!data.radius)
-                return;
-
-            parameters.model =
-                transform *
-                uniformScale(
-                    static_cast<float>(
-                        *data.radius
-                    )
-                );
-
-            parameters.lighting = true;
-
-            draw(
-                unitSphere,
-                parameters
+            return positiveValue(
+                resource.parameters.radius.value_or(0.0)
             );
-
-            break;
         }
 
         case AtomicGeometryPrimitive::AnalyticSpheres:
         {
-            for (
-                auto it = data.surfaces.rbegin();
-                it != data.surfaces.rend();
-                ++it
-            )
+            float extent = 0.0f;
+
+            for (const auto& surface :
+                 resource.parameters.surfaces)
             {
-                const auto& surface = *it;
-
-                parameters.model =
-                    transform *
-                    uniformScale(
-                        static_cast<float>(
-                            surface.radius
-                        )
-                    );
-
-                parameters.color = color;
-
-                if (usePhase)
-                {
-                    if (surface.phase > 0)
-                    {
-                        parameters.color =
-                            POSITIVE_PHASE_COLOR;
-                    }
-                    else if (surface.phase < 0)
-                    {
-                        parameters.color =
-                            NEGATIVE_PHASE_COLOR;
-                    }
-                }
-
-                parameters.lighting = true;
-
-                parameters.reverseNormal =
-                    !surface.outward;
-
-                draw(
-                    unitSphere,
-                    parameters
+                extent = std::max(
+                    extent,
+                    positiveValue(surface.radius)
                 );
             }
 
-            break;
+            return extent;
         }
 
         case AtomicGeometryPrimitive::GeometryReference:
         {
-            if (!data.geometry_id)
-                return;
+            if (!resource.parameters.geometry_id)
+                return 0.0f;
 
-            const glm::mat4 referenceTransform =
-                OrbitalGeometry::makeTransform(
-                    glm::vec3(0.0f),
-                    OrbitalGeometry::toMatrix(
-                        data.rotation
-                    ),
-                    static_cast<float>(
-                        data.scale
-                    )
+            const auto* reference =
+                geometry.find(
+                    *resource.parameters.geometry_id
                 );
 
-            drawResource(
-                *data.geometry_id,
-                transform * referenceTransform,
-                color,
-                opacity,
-                pointSize,
-                usePhase
-            );
+            if (
+                !reference ||
+                reference->geometry_id ==
+                    resource.geometry_id
+            )
+            {
+                return 0.0f;
+            }
 
-            break;
+            return positiveValue(
+                static_cast<double>(
+                    getResourceExtent(
+                        *reference,
+                        depth + 1
+                    )
+                ) * resource.parameters.scale
+            );
         }
 
-        case AtomicGeometryPrimitive::SphereInstances:
+        case AtomicGeometryPrimitive::RadialHarmonics:
         {
-            // Nuclear and orbital markers are
-            // handled by their dedicated methods.
+            const auto* fields = resource.getFields();
 
-            break;
+            return fields
+                ? positiveValue(fields->extent)
+                : 0.0f;
         }
     }
+
+    return 0.0f;
+}
+
+void AtomRenderer::prepareExtents(
+    SpeciesGeometry& data
+) const
+{
+    if (!data.species)
+        return;
+
+    const auto& species = *data.species;
+
+    data.orbitalExtents.clear();
+
+    data.orbitalExtents.reserve(
+        data.orbitals.size()
+    );
+
+    data.nuclearExtent = 0.0f;
+    data.densityExtent = 0.0f;
+
+    data.electronMarkerExtent = 0.0f;
+    data.occupiedVacancyExtent = 0.0f;
+    data.emptyVacancyExtent = 0.0f;
+
+    const auto* nucleus =
+        geometry.getNucleus(species);
+
+    if (nucleus && !nucleus->vertices.empty())
+    {
+        const float radius =
+            AtomicNucleusRenderer::getRadius(
+                species,
+                1.0f
+            );
+
+        const float count =
+            static_cast<float>(
+                nucleus->vertices.size()
+            );
+
+        const float particleRadius =
+            radius / std::cbrt(count);
+
+        const float positionExtent =
+            getPointExtent(
+                *nucleus,
+                nucleus->vertices.size()
+            );
+
+        data.nuclearExtent =
+            positionExtent * radius +
+            particleRadius;
+    }
+
+    const auto* density =
+        geometry.getTotalDensity(species);
+
+    if (density)
+    {
+        data.densityExtent =
+            getResourceExtent(*density);
+    }
+
+    for (const auto& orbital : data.orbitals)
+    {
+        OrbitalExtent extent;
+
+        if (orbital.surface)
+        {
+            extent.surface =
+                getResourceExtent(
+                    *orbital.surface
+                ) * orbital.scale;
+        }
+
+        if (orbital.cloud && orbital.occupied())
+        {
+            extent.cloud =
+                getPointExtent(
+                    *orbital.cloud,
+                    orbital.cloudPointCount()
+                ) * orbital.scale;
+        }
+
+        data.orbitalExtents.push_back(extent);
+
+        for (std::size_t slot = 0; slot < 2; ++slot)
+        {
+            const float distance =
+                glm::length(
+                    orbital.markerPosition(slot)
+                );
+
+            if (
+                slot <
+                static_cast<std::size_t>(
+                    orbital.electrons
+                )
+            )
+            {
+                data.electronMarkerExtent =
+                    std::max(
+                        data.electronMarkerExtent,
+                        distance
+                    );
+            }
+            else if (orbital.occupied())
+            {
+                data.occupiedVacancyExtent =
+                    std::max(
+                        data.occupiedVacancyExtent,
+                        distance
+                    );
+            }
+            else
+            {
+                data.emptyVacancyExtent =
+                    std::max(
+                        data.emptyVacancyExtent,
+                        distance
+                    );
+            }
+        }
+    }
+}
+
+AtomicSphereRenderer1::RadiusMode
+AtomRenderer::getSphereRadiusMode() const noexcept
+{
+    return static_cast<
+        AtomicSphereRenderer1::RadiusMode
+    >(settings.radiusMode);
 }
 
 void AtomRenderer::renderNucleus(
@@ -819,39 +623,26 @@ void AtomRenderer::renderNucleus(
     if (
         !settings.showNucleus ||
         !data.species ||
-        data.nucleons.empty()
+        settings.nuclearScale <= 0.0f
     )
     {
         return;
     }
 
-    const float radius =
-        static_cast<float>(
-            data.species->nuclear_radius
-        ) * settings.nuclearScale;
+    AtomicNucleusRenderer::Parameters parameters;
 
-    if (radius <= 0.0f)
-        return;
+    parameters.scale = settings.nuclearScale;
 
-    const float count =
-        static_cast<float>(
-            data.nucleons.size()
-        );
+    parameters.lighting = settings.surfaceLighting;
 
-    const float particleRadius =
-        count == 1.0f
-        ? radius
-        : radius / std::cbrt(count);
-
-    for (const auto& nucleon : data.nucleons)
-    {
-        drawSphere(
-            center + nucleon.position * radius,
-            particleRadius,
-            nucleon.color,
-            1.0f
-        );
-    }
+    nucleusRenderer.render(
+        *data.species,
+        center,
+        geometry,
+        unitSphere,
+        shader,
+        parameters
+    );
 }
 
 void AtomRenderer::renderElectronicGeometry(
@@ -862,23 +653,27 @@ void AtomRenderer::renderElectronicGeometry(
     if (!data.species)
         return;
 
-    const auto& species = *data.species;
-
-    const glm::mat4 atomTransform =
-        translation(center);
-
-    switch (settings.mode)
+    switch (normalizeMode(settings.mode))
     {
         case AtomicRenderMode::AtomicSphere:
         {
-            if (!species.atomic_radius)
-                break;
+            AtomicSphereRenderer1::Parameters parameters;
 
-            drawSphere(
+            parameters.radiusMode =
+                getSphereRadiusMode();
+
+            parameters.opacity =
+                settings.surfaceOpacity;
+
+            parameters.lighting =
+                settings.surfaceLighting;
+
+            sphereRenderer.render(
+                *data.species,
                 center,
-                selectAtomicRadius(data),
-                ATOMIC_COLOR,
-                settings.surfaceOpacity
+                unitSphere,
+                shader,
+                parameters
             );
 
             break;
@@ -886,152 +681,108 @@ void AtomRenderer::renderElectronicGeometry(
 
         case AtomicRenderMode::Shells:
         {
-            for (
-                auto it = species.shells.rbegin();
-                it != species.shells.rend();
-                ++it
-            )
-            {
-                if (
-                    !visibleOccupation(
-                        it->electrons,
-                        settings.showVacantOrbitals
-                    )
-                )
-                {
-                    continue;
-                }
+            AtomicShellsRenderer2::Parameters parameters;
 
-                drawSphere(
-                    center,
-                    selectRadius(it->radii),
-                    shellColor(it->n),
-                    surfaceOpacity(
-                        it->electrons,
-                        settings.surfaceOpacity
-                    )
-                );
-            }
+            parameters.opacity =
+                settings.contourOpacity;
 
-            break;
-        }
+            parameters.contourWidth =
+                settings.contourWidth;
 
-        case AtomicRenderMode::Subshells:
-        {
-            for (
-                auto it = species.subshells.rbegin();
-                it != species.subshells.rend();
-                ++it
-            )
-            {
-                if (
-                    !visibleOccupation(
-                        it->electrons,
-                        settings.showVacantOrbitals
-                    )
-                )
-                {
-                    continue;
-                }
+            parameters.showVacantOrbitals =
+                settings.showVacantOrbitals;
 
-                drawSphere(
-                    center,
-                    selectRadius(it->radii),
-                    subshellColor(it->l),
-                    surfaceOpacity(
-                        it->electrons,
-                        settings.surfaceOpacity
-                    )
-                );
-            }
+            shellsRenderer.render(
+                data.orbitals,
+                center,
+                unitSphere,
+                resources,
+                shader,
+                parameters
+            );
 
             break;
         }
 
         case AtomicRenderMode::Orbitals:
         {
-            for (const auto& orbital : data.orbitals)
-            {
-                if (
-                    !visibleOccupation(
-                        orbital.electrons,
-                        settings.showVacantOrbitals
-                    )
-                )
-                {
-                    continue;
-                }
+            AtomicOrbitalsRenderer3::Parameters parameters;
 
-                drawResource(
-                    orbital.surfaceId,
-                    atomTransform * orbital.transform,
-                    glm::vec4(1.0f),
-                    surfaceOpacity(
-                        orbital.electrons,
-                        settings.surfaceOpacity
-                    ),
-                    settings.pointSize,
-                    true
-                );
-            }
+            parameters.opacity =
+                settings.surfaceOpacity;
+
+            parameters.vacantOpacity =
+                settings.surfaceOpacity * 0.35f;
+
+            parameters.lighting =
+                settings.surfaceLighting;
+
+            parameters.usePhase =
+                settings.showOrbitalPhase;
+
+            parameters.showVacantOrbitals =
+                settings.showVacantOrbitals;
+
+            orbitalsRenderer.render(
+                data.orbitals,
+                center,
+                unitSphere,
+                resources,
+                shader,
+                parameters
+            );
 
             break;
         }
 
         case AtomicRenderMode::ProbabilityCloud:
         {
-            for (const auto& orbital : data.orbitals)
-            {
-                if (
-                    !visibleOccupation(
-                        orbital.electrons,
-                        settings.showVacantOrbitals
-                    )
-                )
-                {
-                    continue;
-                }
+            AtomicProbabilityCloudRenderer4::Parameters
+                parameters;
 
-                const float opacity =
-                    orbital.electrons > 0
-                    ? settings.cloudOpacity
-                    : settings.cloudOpacity *
-                        VACANT_CLOUD_FACTOR;
+            parameters.opacity =
+                settings.cloudOpacity;
 
-                drawResource(
-                    orbital.cloudId,
-                    atomTransform * orbital.transform,
-                    CLOUD_COLOR,
-                    opacity,
-                    settings.pointSize,
-                    false
-                );
-            }
+            parameters.pointSize =
+                settings.pointSize;
+
+            cloudRenderer.render(
+                data.orbitals,
+                center,
+                resources,
+                shader,
+                parameters
+            );
 
             break;
         }
 
         case AtomicRenderMode::TotalDensity:
         {
-            if (
-                species.electrons == 0 ||
-                !species.density_geometry_id
-            )
-            {
-                break;
-            }
+            AtomicTotalDensityRenderer5::Parameters
+                parameters;
 
-            drawResource(
-                *species.density_geometry_id,
-                atomTransform,
-                DENSITY_COLOR,
-                settings.surfaceOpacity,
-                settings.pointSize,
-                false
+            parameters.opacity =
+                settings.surfaceOpacity;
+
+            parameters.lighting =
+                settings.surfaceLighting;
+
+            densityRenderer.render(
+                *data.species,
+                center,
+                geometry,
+                unitSphere,
+                resources,
+                shader,
+                parameters
             );
 
             break;
         }
+
+        case AtomicRenderMode::Subshells:
+            break;
     }
 }
 
@@ -1043,46 +794,42 @@ void AtomRenderer::renderMarkers(
     if (!markerMode(settings.mode))
         return;
 
-    AtomicShader::Parameters parameters;
+    AtomicMarkersRenderer::Parameters parameters;
 
-    parameters.model =
-        translation(center);
+    parameters.showElectrons =
+        settings.showElectronMarkers;
 
-    if (settings.showElectronMarkers)
-    {
-        parameters.color =
-            ELECTRON_COLOR;
+    parameters.showVacancies =
+        settings.showElectronVacancies;
 
-        parameters.pointSize =
-            ELECTRON_MARKER_SIZE;
+    parameters.showVacantOrbitals =
+        settings.showVacantOrbitals;
 
-        draw(
-            data.electronMarkers,
-            parameters
-        );
-    }
+    parameters.electronSize =
+        settings.electronMarkerSize;
 
-    if (settings.showElectronVacancies)
-    {
-        parameters.color =
-            VACANCY_COLOR;
+    parameters.vacancySize =
+        settings.vacancyMarkerSize;
 
-        parameters.pointSize =
-            VACANCY_MARKER_SIZE;
-
-        draw(
-            data.vacancyMarkers,
-            parameters
-        );
-    }
+    markersRenderer.render(
+        data.markers,
+        center,
+        shader,
+        parameters
+    );
 }
 
 void AtomRenderer::renderSelection(
     const AtomicScene& scene
 ) const
 {
-    if (!settings.showSelection)
+    if (
+        !settings.showSelection ||
+        !unitSphere.isTriangleMesh()
+    )
+    {
         return;
+    }
 
     const auto* selected =
         scene.getSelectedAtom();
@@ -1090,30 +837,30 @@ void AtomRenderer::renderSelection(
     if (!selected)
         return;
 
-    GLint previousPolygonMode[2];
+    AtomicShader::Parameters parameters;
 
-    glGetIntegerv(
-        GL_POLYGON_MODE,
-        previousPolygonMode
-    );
+    parameters.model =
+        OrbitalGeometry::makeTransform(
+            selected->position,
+            glm::mat3(1.0f),
+            SELECTION_RADIUS
+        );
 
-    glPolygonMode(
-        GL_FRONT_AND_BACK,
-        GL_LINE
-    );
+    parameters.color = SELECTION_COLOR;
 
-    drawSphere(
-        selected->position,
-        SELECTION_RADIUS,
-        SELECTION_COLOR,
-        0.65f,
-        false
-    );
+    parameters.opacity = 0.85f;
 
-    glPolygonMode(
-        GL_FRONT_AND_BACK,
-        previousPolygonMode[0]
-    );
+    parameters.contourMode = true;
+    parameters.contourWidth = 2.0f;
+
+    parameters.lighting = false;
+    parameters.usePhase = false;
+    parameters.pointMode = false;
+
+    shader.bind();
+    shader.apply(parameters);
+
+    unitSphere.draw();
 }
 
 void AtomRenderer::render(
@@ -1125,6 +872,7 @@ void AtomRenderer::render(
 {
     if (
         !shader.isValid() ||
+        !unitSphere.isValid() ||
         viewportWidth <= 0 ||
         viewportHeight <= 0 ||
         speciesData.empty()
@@ -1136,16 +884,15 @@ void AtomRenderer::render(
     const RenderState previousState;
 
     shader.bind();
-
-    shader.setViewProjection(
-        viewProjection
-    );
+    shader.setViewProjection(viewProjection);
 
     glEnable(GL_DEPTH_TEST);
     glEnable(GL_PROGRAM_POINT_SIZE);
     glEnable(GL_BLEND);
 
     glDisable(GL_CULL_FACE);
+
+    glDepthFunc(GL_LEQUAL);
 
     glPolygonMode(
         GL_FRONT_AND_BACK,
@@ -1154,15 +901,12 @@ void AtomRenderer::render(
 
     glBlendEquation(GL_FUNC_ADD);
 
-    glBlendFunc(
+    glBlendFuncSeparate(
         GL_SRC_ALPHA,
+        GL_ONE_MINUS_SRC_ALPHA,
+        GL_ONE,
         GL_ONE_MINUS_SRC_ALPHA
     );
-
-    glDepthMask(GL_TRUE);
-
-    const auto& instances =
-        scene.getInstances();
 
     struct VisibleAtom
     {
@@ -1173,56 +917,72 @@ void AtomRenderer::render(
         float depth = 0.0f;
     };
 
+    const auto& instances =
+        scene.getInstances();
+
     std::vector<VisibleAtom> visible;
 
-    visible.reserve(
-        instances.size()
-    );
+    visible.reserve(instances.size());
 
     for (const auto& atom : instances)
     {
-        const auto it =
+        const auto iterator =
             speciesData.find(atom.species_id);
 
-        if (it == speciesData.end())
+        if (iterator == speciesData.end())
             continue;
-
-        renderNucleus(
-            it->second,
-            atom.position
-        );
-
-        renderMarkers(
-            it->second,
-            atom.position
-        );
 
         const glm::vec4 projected =
             viewProjection *
-            glm::vec4(
-                atom.position,
-                1.0f
-            );
+            glm::vec4(atom.position, 1.0f);
+
+        if (
+            !std::isfinite(projected.z) ||
+            !std::isfinite(projected.w)
+        )
+        {
+            continue;
+        }
 
         const float depth =
             std::abs(projected.w) > 1e-8f
-            ? projected.z / projected.w
-            : projected.z;
+                ? projected.z / projected.w
+                : projected.z;
+
+        if (!std::isfinite(depth))
+            continue;
 
         visible.push_back({
-            &it->second,
+            &iterator->second,
             atom.position,
             depth
         });
     }
 
-    std::sort(
+    // Pass 1: opaque complementary geometry.
+
+    glDepthMask(GL_TRUE);
+
+    for (const auto& atom : visible)
+    {
+        renderNucleus(
+            *atom.data,
+            atom.position
+        );
+
+        renderMarkers(
+            *atom.data,
+            atom.position
+        );
+    }
+
+    // Pass 2: transparent electronic geometry.
+    // Draw distant atoms before closer atoms.
+
+    std::stable_sort(
         visible.begin(),
         visible.end(),
-        [](
-            const VisibleAtom& a,
-            const VisibleAtom& b
-        )
+        [](const VisibleAtom& a, const VisibleAtom& b)
         {
             return a.depth > b.depth;
         }
@@ -1238,234 +998,105 @@ void AtomRenderer::render(
         );
     }
 
+    // Pass 3: selection indicator.
+
     renderSelection(scene);
-}
-
-float AtomRenderer::selectRadius(
-    const AtomicRadii& radii
-) const noexcept
-{
-    switch (settings.radiusMode)
-    {
-        case AtomicRadiusMode::Mean:
-            return static_cast<float>(
-                radii.mean
-            );
-
-        case AtomicRadiusMode::Probability90:
-            return static_cast<float>(
-                radii.r90
-            );
-
-        case AtomicRadiusMode::Probability95:
-            return static_cast<float>(
-                radii.r95
-            );
-
-        case AtomicRadiusMode::Probability99:
-            return static_cast<float>(
-                radii.r99
-            );
-
-        case AtomicRadiusMode::Covalent:
-        case AtomicRadiusMode::VanDerWaals:
-            return static_cast<float>(
-                radii.r95
-            );
-    }
-
-    return static_cast<float>(
-        radii.r95
-    );
-}
-
-float AtomRenderer::selectAtomicRadius(
-    const SpeciesGeometry& data
-) const noexcept
-{
-    if (
-        !data.species ||
-        !data.species->atomic_radius
-    )
-    {
-        return 0.0f;
-    }
-
-    const auto& species = *data.species;
-
-    switch (settings.radiusMode)
-    {
-        case AtomicRadiusMode::Covalent:
-            return optionalRadius(
-                species.covalent_radius,
-                data.displayRadius
-            );
-
-        case AtomicRadiusMode::VanDerWaals:
-            return optionalRadius(
-                species.vdw_radius,
-                data.displayRadius
-            );
-
-        case AtomicRadiusMode::Mean:
-        case AtomicRadiusMode::Probability90:
-        case AtomicRadiusMode::Probability95:
-        case AtomicRadiusMode::Probability99:
-            return data.displayRadius;
-    }
-
-    return data.displayRadius;
 }
 
 float AtomRenderer::getRadius(
     int speciesId
 ) const
 {
-    const auto it =
+    const auto iterator =
         speciesData.find(speciesId);
 
-    if (it == speciesData.end())
+    if (iterator == speciesData.end())
         return 0.0f;
 
-    const auto& data = it->second;
+    const auto& data = iterator->second;
 
     if (!data.species)
         return 0.0f;
-
-    const auto& species = *data.species;
 
     float radius = 0.0f;
 
     if (settings.showNucleus)
     {
-        radius =
-            static_cast<float>(
-                species.nuclear_radius
-            ) * settings.nuclearScale;
-
-        if (!data.nucleons.empty())
-        {
-            const float count =
-                static_cast<float>(
-                    data.nucleons.size()
-                );
-
-            const float particleRadius =
-                count == 1.0f
-                ? radius
-                : radius / std::cbrt(count);
-
-            float nuclearExtent = radius;
-
-            for (const auto& nucleon : data.nucleons)
-            {
-                nuclearExtent =
-                    std::max(
-                        nuclearExtent,
-                        glm::length(nucleon.position) *
-                            radius + particleRadius
-                    );
-            }
-
-            radius = nuclearExtent;
-        }
+        radius = positiveValue(
+            static_cast<double>(data.nuclearExtent) *
+            settings.nuclearScale
+        );
     }
 
-    switch (settings.mode)
+    switch (normalizeMode(settings.mode))
     {
         case AtomicRenderMode::AtomicSphere:
         {
-            radius =
-                std::max(
+            if (settings.surfaceOpacity > 0.0f)
+            {
+                radius = std::max(
                     radius,
-                    selectAtomicRadius(data)
+                    AtomicSphereRenderer1::getRadius(
+                        *data.species,
+                        getSphereRadiusMode()
+                    )
                 );
+            }
 
             break;
         }
 
         case AtomicRenderMode::Shells:
-        {
-            for (const auto& shell : species.shells)
-            {
-                if (
-                    !visibleOccupation(
-                        shell.electrons,
-                        settings.showVacantOrbitals
-                    )
-                )
-                {
-                    continue;
-                }
-
-                radius =
-                    std::max(
-                        radius,
-                        selectRadius(shell.radii)
-                    );
-            }
-
-            break;
-        }
-
-        case AtomicRenderMode::Subshells:
-        {
-            for (
-                const auto& subshell :
-                species.subshells
-            )
-            {
-                if (
-                    !visibleOccupation(
-                        subshell.electrons,
-                        settings.showVacantOrbitals
-                    )
-                )
-                {
-                    continue;
-                }
-
-                radius =
-                    std::max(
-                        radius,
-                        selectRadius(subshell.radii)
-                    );
-            }
-
-            break;
-        }
-
         case AtomicRenderMode::Orbitals:
+        {
+            const float opacity =
+                settings.mode == AtomicRenderMode::Orbitals
+                    ? settings.surfaceOpacity
+                    : settings.contourOpacity;
+
+            if (opacity <= 0.0f)
+                break;
+
+            for (std::size_t i = 0;
+                 i < data.orbitals.size();
+                 ++i)
+            {
+                const auto& orbital =
+                    data.orbitals[i];
+
+                if (
+                    !orbital.occupied() &&
+                    !settings.showVacantOrbitals
+                )
+                {
+                    continue;
+                }
+
+                radius = std::max(
+                    radius,
+                    data.orbitalExtents[i].surface
+                );
+            }
+
+            break;
+        }
+
         case AtomicRenderMode::ProbabilityCloud:
         {
-            for (const auto& orbital : data.orbitals)
+            if (settings.cloudOpacity <= 0.0f)
+                break;
+
+            for (std::size_t i = 0;
+                 i < data.orbitals.size();
+                 ++i)
             {
-                if (
-                    !orbital.data ||
-                    !visibleOccupation(
-                        orbital.electrons,
-                        settings.showVacantOrbitals
-                    )
-                )
-                {
+                if (!data.orbitals[i].occupied())
                     continue;
-                }
 
-                const float orbitalRadius =
-                    settings.mode ==
-                        AtomicRenderMode::Orbitals
-                    ? static_cast<float>(
-                        orbital.data->radii.r90
-                    )
-                    : static_cast<float>(
-                        orbital.data->radii.r99
-                    );
-
-                radius =
-                    std::max(
-                        radius,
-                        orbitalRadius
-                    );
+                radius = std::max(
+                    radius,
+                    data.orbitalExtents[i].cloud
+                );
             }
 
             break;
@@ -1473,97 +1104,88 @@ float AtomRenderer::getRadius(
 
         case AtomicRenderMode::TotalDensity:
         {
-            if (species.density_geometry_id)
+            if (settings.surfaceOpacity > 0.0f)
             {
-                radius =
-                    std::max(
-                        radius,
-                        data.displayRadius
-                    );
+                radius = std::max(
+                    radius,
+                    data.densityExtent
+                );
             }
 
             break;
         }
+
+        case AtomicRenderMode::Subshells:
+            break;
     }
 
     if (markerMode(settings.mode))
     {
         if (settings.showElectronMarkers)
         {
-            radius =
-                std::max(
-                    radius,
-                    data.electronMarkerRadius
-                );
+            radius = std::max(
+                radius,
+                data.electronMarkerExtent
+            );
         }
 
         if (settings.showElectronVacancies)
         {
-            radius =
-                std::max(
+            radius = std::max(
+                radius,
+                data.occupiedVacancyExtent
+            );
+
+            if (settings.showVacantOrbitals)
+            {
+                radius = std::max(
                     radius,
-                    data.vacancyMarkerRadius
+                    data.emptyVacancyExtent
                 );
+            }
         }
     }
 
     return radius;
 }
 
-glm::vec4 AtomRenderer::shellColor(int n)
+bool AtomRenderer::markerMode(
+    AtomicRenderMode mode
+) noexcept
 {
-    static const std::array<glm::vec4, 7> colors =
-    {{
-        {0.25f, 0.55f, 0.95f, 1.0f},
-        {0.20f, 0.80f, 0.65f, 1.0f},
-        {0.95f, 0.75f, 0.20f, 1.0f},
-        {0.90f, 0.40f, 0.30f, 1.0f},
-        {0.65f, 0.35f, 0.90f, 1.0f},
-        {0.35f, 0.80f, 0.90f, 1.0f},
-        {0.85f, 0.50f, 0.75f, 1.0f}
-    }};
+    mode = normalizeMode(mode);
 
-    const int index =
-        std::max(n - 1, 0) %
-        static_cast<int>(colors.size());
-
-    return colors[
-        static_cast<std::size_t>(index)
-    ];
+    return
+        mode == AtomicRenderMode::Shells ||
+        mode == AtomicRenderMode::Orbitals ||
+        mode == AtomicRenderMode::ProbabilityCloud;
 }
 
-glm::vec4 AtomRenderer::subshellColor(int l)
+AtomicRenderMode AtomRenderer::normalizeMode(
+    AtomicRenderMode mode
+) noexcept
 {
-    static const std::array<glm::vec4, 4> colors =
-    {{
-        {0.25f, 0.55f, 0.95f, 1.0f},
-        {0.25f, 0.85f, 0.55f, 1.0f},
-        {0.95f, 0.60f, 0.20f, 1.0f},
-        {0.70f, 0.35f, 0.90f, 1.0f}
-    }};
+    if (mode == AtomicRenderMode::Subshells)
+        return AtomicRenderMode::Shells;
 
-    const int index =
-        std::max(l, 0) %
-        static_cast<int>(colors.size());
-
-    return colors[
-        static_cast<std::size_t>(index)
-    ];
+    return mode;
 }
 
 bool AtomRenderer::supportsRenderMode(
     AtomicRenderMode mode
 ) const noexcept
 {
-    switch (mode)
+    switch (normalizeMode(mode))
     {
         case AtomicRenderMode::AtomicSphere:
         case AtomicRenderMode::Shells:
-        case AtomicRenderMode::Subshells:
         case AtomicRenderMode::Orbitals:
         case AtomicRenderMode::ProbabilityCloud:
         case AtomicRenderMode::TotalDensity:
             return true;
+
+        case AtomicRenderMode::Subshells:
+            break;
     }
 
     return false;
@@ -1574,7 +1196,7 @@ void AtomRenderer::setRenderMode(
 )
 {
     if (supportsRenderMode(mode))
-        settings.mode = mode;
+        settings.mode = normalizeMode(mode);
 }
 
 AtomicRenderMode AtomRenderer::getRenderMode() const
@@ -1586,8 +1208,7 @@ void AtomRenderer::setRadiusMode(
     AtomicRadiusMode mode
 )
 {
-    const int value =
-        static_cast<int>(mode);
+    const int value = static_cast<int>(mode);
 
     if (value >= 0 && value <= 5)
         settings.radiusMode = mode;
@@ -1610,21 +1231,22 @@ void AtomRenderer::setSettings(
 
     settings = value;
 
+    settings.mode =
+        normalizeMode(settings.mode);
+
     if (!supportsRenderMode(settings.mode))
         settings.mode = previousMode;
 
     const int radiusMode =
-        static_cast<int>(
-            settings.radiusMode
-        );
+        static_cast<int>(settings.radiusMode);
 
     if (radiusMode < 0 || radiusMode > 5)
         settings.radiusMode = previousRadius;
 
     settings.nuclearScale =
         std::isfinite(settings.nuclearScale)
-        ? std::max(settings.nuclearScale, 0.0f)
-        : 1.0f;
+            ? std::max(settings.nuclearScale, 0.0f)
+            : 1.0f;
 
     settings.surfaceOpacity =
         sanitize(
@@ -1646,6 +1268,38 @@ void AtomRenderer::setSettings(
         sanitize(
             settings.pointSize,
             2.0f,
+            1.0f,
+            32.0f
+        );
+
+    settings.contourOpacity =
+        sanitize(
+            settings.contourOpacity,
+            0.90f,
+            0.0f,
+            1.0f
+        );
+
+    settings.contourWidth =
+        sanitize(
+            settings.contourWidth,
+            1.5f,
+            0.5f,
+            8.0f
+        );
+
+    settings.electronMarkerSize =
+        sanitize(
+            settings.electronMarkerSize,
+            6.0f,
+            1.0f,
+            32.0f
+        );
+
+    settings.vacancyMarkerSize =
+        sanitize(
+            settings.vacancyMarkerSize,
+            6.0f,
             1.0f,
             32.0f
         );

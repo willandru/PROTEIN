@@ -1,9 +1,11 @@
+
 #pragma once
 
 #include "OrbitalGeometry.h"
 
 #include <glm/glm.hpp>
 
+#include <cstddef>
 #include <cstdint>
 #include <vector>
 
@@ -14,6 +16,7 @@ public:
     {
         glm::vec3 position{0.0f};
         glm::vec3 normal{0.0f};
+
         float phase = 0.0f;
     };
 
@@ -43,10 +46,21 @@ public:
     );
 
     void draw() const noexcept;
+
+    void drawPoints(
+        std::size_t pointCount
+    ) const noexcept;
+
     void clear() noexcept;
 
     bool isValid() const noexcept;
     bool isPointCloud() const noexcept;
+    bool isTriangleMesh() const noexcept;
+    bool isIndexed() const noexcept;
+
+    std::size_t getVertexCount() const noexcept;
+    std::size_t getIndexCount() const noexcept;
+    std::size_t getDrawCount() const noexcept;
 
 private:
     unsigned int vao = 0;
@@ -55,6 +69,10 @@ private:
 
     unsigned int primitive = 0;
 
+    std::size_t vertexCount = 0;
+    std::size_t indexCount = 0;
+
     int count = 0;
+
     bool indexed = false;
 };

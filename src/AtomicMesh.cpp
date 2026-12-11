@@ -1,7 +1,9 @@
+
 #include "AtomicMesh.h"
 
 #include <glad/glad.h>
 
+#include <algorithm>
 #include <cmath>
 #include <cstddef>
 #include <limits>
@@ -11,6 +13,95 @@
 namespace
 {
     constexpr float PI = 3.14159265358979323846f;
+
+    constexpr int SPHERE_LATITUDES = 24;
+    constexpr int SPHERE_LONGITUDES = 48;
+
+    template<typename T>
+    GLsizeiptr bufferSize(std::size_t count)
+    {
+        const auto maximum =
+            static_cast<std::size_t>(
+                std::numeric_limits<GLsizeiptr>::max()
+            );
+
+        if (count > maximum / sizeof(T))
+        {
+            throw std::overflow_error(
+                "Geometry exceeds OpenGL buffer limits"
+            );
+        }
+
+        return static_cast<GLsizeiptr>(
+            count * sizeof(T)
+        );
+    }
+
+    bool finiteVector(const glm::vec3& vector)
+    {
+        return
+            std::isfinite(vector.x) &&
+            std::isfinite(vector.y) &&
+            std::isfinite(vector.z);
+    }
+
+    void validateGeometry(
+        const std::vector<AtomicMesh::Vertex>& vertices,
+        const std::vector<std::uint32_t>& indices,
+        unsigned int primitive
+    )
+    {
+        const std::size_t drawCount =
+            indices.empty()
+                ? vertices.size()
+                : indices.size();
+
+        if (
+            drawCount >
+            static_cast<std::size_t>(
+                std::numeric_limits<GLsizei>::max()
+            )
+        )
+        {
+            throw std::overflow_error(
+                "Geometry exceeds OpenGL draw limits"
+            );
+        }
+
+        if (
+            primitive == GL_TRIANGLES &&
+            drawCount % 3 != 0
+        )
+        {
+            throw std::invalid_argument(
+                "Invalid triangle geometry"
+            );
+        }
+
+        for (const auto& vertex : vertices)
+        {
+            if (
+                !finiteVector(vertex.position) ||
+                !finiteVector(vertex.normal) ||
+                !std::isfinite(vertex.phase)
+            )
+            {
+                throw std::invalid_argument(
+                    "Geometry contains non-finite values"
+                );
+            }
+        }
+
+        for (const auto index : indices)
+        {
+            if (index >= vertices.size())
+            {
+                throw std::out_of_range(
+                    "Geometry index exceeds vertex count"
+                );
+            }
+        }
+    }
 }
 
 AtomicMesh::~AtomicMesh()
@@ -18,7 +109,9 @@ AtomicMesh::~AtomicMesh()
     clear();
 }
 
-AtomicMesh::AtomicMesh(AtomicMesh&& other) noexcept
+AtomicMesh::AtomicMesh(
+    AtomicMesh&& other
+) noexcept
 {
     *this = std::move(other);
 }
@@ -36,7 +129,21 @@ AtomicMesh& AtomicMesh::operator=(
     vbo = std::exchange(other.vbo, 0);
     ebo = std::exchange(other.ebo, 0);
 
-    primitive = std::exchange(other.primitive, 0);
+    primitive = std::exchange(
+        other.primitive,
+        0
+    );
+
+    vertexCount = std::exchange(
+        other.vertexCount,
+        0
+    );
+
+    indexCount = std::exchange(
+        other.indexCount,
+        0
+    );
+
     count = std::exchange(other.count, 0);
     indexed = std::exchange(other.indexed, false);
 
@@ -52,28 +159,41 @@ AtomicMesh AtomicMesh::create(
     AtomicMesh mesh;
 
     if (vertices.empty())
-        return mesh;
-
-    const std::size_t count =
-        indices.empty()
-            ? vertices.size()
-            : indices.size();
-
-    if (
-        count >
-        static_cast<std::size_t>(
-            std::numeric_limits<int>::max()
-        )
-    )
     {
-        throw std::runtime_error(
-            "Geometry exceeds OpenGL draw limits"
-        );
+        if (!indices.empty())
+        {
+            throw std::invalid_argument(
+                "Indexed geometry has no vertices"
+            );
+        }
+
+        return mesh;
     }
 
+    validateGeometry(
+        vertices,
+        indices,
+        primitive
+    );
+
+    const GLsizeiptr vertexBytes =
+        bufferSize<Vertex>(vertices.size());
+
+    const GLsizeiptr indexBytes =
+        bufferSize<std::uint32_t>(indices.size());
+
     mesh.primitive = primitive;
+
+    mesh.vertexCount = vertices.size();
+    mesh.indexCount = indices.size();
+
     mesh.indexed = !indices.empty();
-    mesh.count = static_cast<int>(count);
+
+    mesh.count = static_cast<int>(
+        mesh.indexed
+            ? mesh.indexCount
+            : mesh.vertexCount
+    );
 
     GLint previousVAO = 0;
     GLint previousVBO = 0;
@@ -91,6 +211,20 @@ AtomicMesh AtomicMesh::create(
     glGenVertexArrays(1, &mesh.vao);
     glGenBuffers(1, &mesh.vbo);
 
+    if (mesh.indexed)
+        glGenBuffers(1, &mesh.ebo);
+
+    if (
+        !mesh.vao ||
+        !mesh.vbo ||
+        (mesh.indexed && !mesh.ebo)
+    )
+    {
+        throw std::runtime_error(
+            "Unable to allocate OpenGL geometry"
+        );
+    }
+
     glBindVertexArray(mesh.vao);
 
     glBindBuffer(
@@ -100,17 +234,13 @@ AtomicMesh AtomicMesh::create(
 
     glBufferData(
         GL_ARRAY_BUFFER,
-        static_cast<GLsizeiptr>(
-            vertices.size() * sizeof(Vertex)
-        ),
+        vertexBytes,
         vertices.data(),
         GL_STATIC_DRAW
     );
 
     if (mesh.indexed)
     {
-        glGenBuffers(1, &mesh.ebo);
-
         glBindBuffer(
             GL_ELEMENT_ARRAY_BUFFER,
             mesh.ebo
@@ -118,10 +248,7 @@ AtomicMesh AtomicMesh::create(
 
         glBufferData(
             GL_ELEMENT_ARRAY_BUFFER,
-            static_cast<GLsizeiptr>(
-                indices.size() *
-                sizeof(std::uint32_t)
-            ),
+            indexBytes,
             indices.data(),
             GL_STATIC_DRAW
         );
@@ -180,15 +307,14 @@ AtomicMesh AtomicMesh::create(
 
 AtomicMesh AtomicMesh::createUnitSphere()
 {
-    constexpr int latitudeCount = 24;
-    constexpr int longitudeCount = 48;
+    constexpr int latitudeCount = SPHERE_LATITUDES;
+    constexpr int longitudeCount = SPHERE_LONGITUDES;
 
     std::vector<Vertex> vertices;
     std::vector<std::uint32_t> indices;
 
     vertices.reserve(
-        2 +
-        (latitudeCount - 1) * longitudeCount
+        2 + (latitudeCount - 1) * longitudeCount
     );
 
     indices.reserve(
@@ -201,11 +327,9 @@ AtomicMesh AtomicMesh::createUnitSphere()
         0.0f
     });
 
-    for (
-        int latitude = 1;
-        latitude < latitudeCount;
-        ++latitude
-    )
+    for (int latitude = 1;
+         latitude < latitudeCount;
+         ++latitude)
     {
         const float theta =
             PI * static_cast<float>(latitude) /
@@ -214,11 +338,9 @@ AtomicMesh AtomicMesh::createUnitSphere()
         const float y = std::cos(theta);
         const float radial = std::sin(theta);
 
-        for (
-            int longitude = 0;
-            longitude < longitudeCount;
-            ++longitude
-        )
+        for (int longitude = 0;
+             longitude < longitudeCount;
+             ++longitude)
         {
             const float phi =
                 2.0f * PI *
@@ -250,11 +372,9 @@ AtomicMesh AtomicMesh::createUnitSphere()
         0.0f
     });
 
-    for (
-        int longitude = 0;
-        longitude < longitudeCount;
-        ++longitude
-    )
+    for (int longitude = 0;
+         longitude < longitudeCount;
+         ++longitude)
     {
         const auto current =
             static_cast<std::uint32_t>(
@@ -273,11 +393,9 @@ AtomicMesh AtomicMesh::createUnitSphere()
         );
     }
 
-    for (
-        int latitude = 0;
-        latitude < latitudeCount - 2;
-        ++latitude
-    )
+    for (int latitude = 0;
+         latitude < latitudeCount - 2;
+         ++latitude)
     {
         const int upper =
             1 + latitude * longitudeCount;
@@ -285,11 +403,9 @@ AtomicMesh AtomicMesh::createUnitSphere()
         const int lower =
             upper + longitudeCount;
 
-        for (
-            int longitude = 0;
-            longitude < longitudeCount;
-            ++longitude
-        )
+        for (int longitude = 0;
+             longitude < longitudeCount;
+             ++longitude)
         {
             const int next =
                 (longitude + 1) % longitudeCount;
@@ -322,14 +438,11 @@ AtomicMesh AtomicMesh::createUnitSphere()
     }
 
     const int finalRing =
-        1 + (latitudeCount - 2) *
-        longitudeCount;
+        1 + (latitudeCount - 2) * longitudeCount;
 
-    for (
-        int longitude = 0;
-        longitude < longitudeCount;
-        ++longitude
-    )
+    for (int longitude = 0;
+         longitude < longitudeCount;
+         ++longitude)
     {
         const auto current =
             static_cast<std::uint32_t>(
@@ -339,8 +452,7 @@ AtomicMesh AtomicMesh::createUnitSphere()
         const auto next =
             static_cast<std::uint32_t>(
                 finalRing +
-                (longitude + 1) %
-                longitudeCount
+                (longitude + 1) % longitudeCount
             );
 
         indices.insert(
@@ -360,37 +472,61 @@ AtomicMesh AtomicMesh::createResource(
     const AtomicGeometryResource& resource
 )
 {
-    if (
-        resource.primitive !=
-            AtomicGeometryPrimitive::Triangles &&
-        resource.primitive !=
-            AtomicGeometryPrimitive::Points
-    )
+    const bool triangles =
+        resource.primitive ==
+        AtomicGeometryPrimitive::Triangles;
+
+    const bool points =
+        resource.primitive ==
+        AtomicGeometryPrimitive::Points;
+
+    if (!triangles && !points)
     {
         throw std::invalid_argument(
             "Resource is not a mesh or point cloud"
         );
     }
 
-    std::vector<Vertex> vertices;
+    const std::size_t size =
+        resource.vertices.size();
 
-    vertices.reserve(
-        resource.vertices.size()
-    );
+    if (
+        !resource.normals.empty() &&
+        resource.normals.size() != size
+    )
+    {
+        throw std::invalid_argument(
+            "Invalid geometry normal count"
+        );
+    }
+
+    if (
+        !resource.phase.empty() &&
+        resource.phase.size() != size
+    )
+    {
+        throw std::invalid_argument(
+            "Invalid geometry phase count"
+        );
+    }
+
+    if (points && !resource.indices.empty())
+    {
+        throw std::invalid_argument(
+            "Point cloud contains triangle indices"
+        );
+    }
+
+    std::vector<Vertex> vertices;
+    vertices.reserve(size);
 
     const bool hasNormals =
-        resource.normals.size() ==
-        resource.vertices.size();
+        !resource.normals.empty();
 
     const bool hasPhase =
-        resource.phase.size() ==
-        resource.vertices.size();
+        !resource.phase.empty();
 
-    for (
-        std::size_t i = 0;
-        i < resource.vertices.size();
-        ++i
-    )
+    for (std::size_t i = 0; i < size; ++i)
     {
         Vertex vertex;
 
@@ -420,27 +556,36 @@ AtomicMesh AtomicMesh::createResource(
 
     std::vector<std::uint32_t> indices;
 
-    indices.reserve(
-        resource.indices.size() * 3
-    );
-
-    for (const auto& triangle : resource.indices)
+    if (triangles)
     {
-        indices.push_back(triangle[0]);
-        indices.push_back(triangle[1]);
-        indices.push_back(triangle[2]);
-    }
+        if (
+            resource.indices.size() >
+            static_cast<std::size_t>(
+                std::numeric_limits<GLsizei>::max()
+            ) / 3
+        )
+        {
+            throw std::overflow_error(
+                "Triangle count exceeds OpenGL limits"
+            );
+        }
 
-    const unsigned int primitive =
-        resource.primitive ==
-            AtomicGeometryPrimitive::Points
-        ? GL_POINTS
-        : GL_TRIANGLES;
+        indices.reserve(
+            resource.indices.size() * 3
+        );
+
+        for (const auto& triangle : resource.indices)
+        {
+            indices.push_back(triangle[0]);
+            indices.push_back(triangle[1]);
+            indices.push_back(triangle[2]);
+        }
+    }
 
     return create(
         vertices,
         indices,
-        primitive
+        points ? GL_POINTS : GL_TRIANGLES
     );
 }
 
@@ -449,7 +594,6 @@ AtomicMesh AtomicMesh::createPoints(
 )
 {
     std::vector<Vertex> vertices;
-
     vertices.reserve(points.size());
 
     for (const auto& point : points)
@@ -494,6 +638,48 @@ void AtomicMesh::draw() const noexcept
     }
 }
 
+void AtomicMesh::drawPoints(
+    std::size_t pointCount
+) const noexcept
+{
+    if (
+        !isValid() ||
+        !isPointCloud() ||
+        pointCount == 0
+    )
+    {
+        return;
+    }
+
+    const GLsizei drawCount =
+        static_cast<GLsizei>(
+            std::min(
+                pointCount,
+                getDrawCount()
+            )
+        );
+
+    glBindVertexArray(vao);
+
+    if (indexed)
+    {
+        glDrawElements(
+            GL_POINTS,
+            drawCount,
+            GL_UNSIGNED_INT,
+            nullptr
+        );
+    }
+    else
+    {
+        glDrawArrays(
+            GL_POINTS,
+            0,
+            drawCount
+        );
+    }
+}
+
 void AtomicMesh::clear() noexcept
 {
     if (ebo)
@@ -510,16 +696,49 @@ void AtomicMesh::clear() noexcept
     ebo = 0;
 
     primitive = 0;
+
+    vertexCount = 0;
+    indexCount = 0;
+
     count = 0;
     indexed = false;
 }
 
 bool AtomicMesh::isValid() const noexcept
 {
-    return vao != 0 && count > 0;
+    return
+        vao != 0 &&
+        vbo != 0 &&
+        count > 0 &&
+        (!indexed || ebo != 0);
 }
 
 bool AtomicMesh::isPointCloud() const noexcept
 {
-    return primitive == GL_POINTS;
+    return isValid() && primitive == GL_POINTS;
+}
+
+bool AtomicMesh::isTriangleMesh() const noexcept
+{
+    return isValid() && primitive == GL_TRIANGLES;
+}
+
+bool AtomicMesh::isIndexed() const noexcept
+{
+    return indexed;
+}
+
+std::size_t AtomicMesh::getVertexCount() const noexcept
+{
+    return vertexCount;
+}
+
+std::size_t AtomicMesh::getIndexCount() const noexcept
+{
+    return indexCount;
+}
+
+std::size_t AtomicMesh::getDrawCount() const noexcept
+{
+    return static_cast<std::size_t>(count);
 }
