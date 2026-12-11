@@ -5,12 +5,14 @@
 #include "TextRenderer.h"
 
 #include <array>
-#include <vector>
 #include <string>
+#include <vector>
 
 class VisualizationSettings
 {
 public:
+    VisualizationSettings();
+
     void load(const AtomicRenderSettings& value);
 
     const AtomicRenderSettings& getSettings() const;
@@ -32,6 +34,11 @@ public:
     ) const;
 
 private:
+    static constexpr int MODE_COUNT = 6;
+    static constexpr int RADIUS_COUNT = 6;
+    static constexpr int SWITCH_COUNT = 4;
+    static constexpr int ADJUSTMENT_COUNT = 4;
+
     enum class ItemType
     {
         Heading,
@@ -54,13 +61,24 @@ private:
 
     AtomicRenderSettings settings;
 
-    std::array<AtomicRenderSettings, 6> modeSettings{};
+    std::array<
+        AtomicRenderSettings,
+        MODE_COUNT
+    > modeSettings{};
 
-    static int getModeIndex(AtomicRenderMode mode);
+    static int getModeIndex(
+        AtomicRenderMode mode
+    ) noexcept;
+
+    void resetModeSettings();
 
     void saveModeSettings();
 
-    void restoreModeSettings(AtomicRenderMode mode);
+    void restoreModeSettings(
+        AtomicRenderMode mode
+    );
+
+    void normalizeSettings();
 
     bool isRadiusEnabled(int index) const;
 
@@ -76,7 +94,9 @@ private:
         const Rect& bounds
     ) const;
 
-    static Rect getSwitchRect(const Rect& bounds);
+    static Rect getSwitchRect(
+        const Rect& bounds
+    );
 
     static Rect getAdjustmentRect(
         const Rect& bounds,
@@ -86,5 +106,5 @@ private:
     static bool isVisible(
         const Rect& bounds,
         const Rect& control
-    );
+    ) noexcept;
 };

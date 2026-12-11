@@ -109,6 +109,7 @@ struct Rect
     int height = 0;
 
     int centerX() const;
+
     int centerY() const;
 
     bool contains(

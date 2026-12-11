@@ -7,6 +7,87 @@
 #include <cmath>
 #include <limits>
 
+namespace
+{
+    constexpr double MINIMUM_PICK_RADIUS_PIXELS = 6.0;
+
+    constexpr double NUMERICAL_EPSILON = 1.0e-12;
+
+    bool isFinite(
+        const glm::dvec3& value
+    ) noexcept
+    {
+        return std::isfinite(value.x) &&
+               std::isfinite(value.y) &&
+               std::isfinite(value.z);
+    }
+
+    bool isFinite(
+        const glm::dvec4& value
+    ) noexcept
+    {
+        return std::isfinite(value.x) &&
+               std::isfinite(value.y) &&
+               std::isfinite(value.z) &&
+               std::isfinite(value.w);
+    }
+
+    bool intersectSphere(
+        const glm::dvec3& origin,
+        const glm::dvec3& direction,
+        const glm::dvec3& center,
+        double radius,
+        double& distance
+    ) noexcept
+    {
+        if (!std::isfinite(radius) || radius <= 0.0)
+            return false;
+
+        const glm::dvec3 offset = origin - center;
+
+        const double b = glm::dot(
+            offset,
+            direction
+        );
+
+        const double c =
+            glm::dot(offset, offset) -
+            radius * radius;
+
+        const double discriminant =
+            b * b - c;
+
+        if (discriminant < 0.0 ||
+            !std::isfinite(discriminant))
+        {
+            return false;
+        }
+
+        const double root =
+            std::sqrt(discriminant);
+
+        const double nearDistance =
+            -b - root;
+
+        const double farDistance =
+            -b + root;
+
+        if (nearDistance >= 0.0)
+        {
+            distance = nearDistance;
+            return true;
+        }
+
+        if (farDistance >= 0.0)
+        {
+            distance = farDistance;
+            return true;
+        }
+
+        return false;
+    }
+}
+
 MainPanel::MainPanel(
     const AtomicCatalog& catalog
 )
@@ -14,20 +95,61 @@ MainPanel::MainPanel(
 {
 }
 
-bool MainPanel::initialize()
+bool MainPanel::initialize(
+    const std::string& geometryPath
+)
 {
-    return gridRenderer.initialize(grid) &&
-           atomRenderer.initialize(atomicScene.getCatalog());
+    if (initialized)
+        return true;
+
+    if (geometryPath.empty())
+        return false;
+
+    if (!gridRenderer.initialize(grid))
+        return false;
+
+    if (!atomRenderer.initialize(
+        atomicScene.getCatalog(),
+        geometryPath
+    ))
+    {
+        return false;
+    }
+
+    initialized = true;
+
+    return true;
 }
 
-void MainPanel::render(const Rect& bounds) const
+void MainPanel::render(
+    const Rect& bounds
+) const
 {
-    if (bounds.width <= 0 || bounds.height <= 0)
+    if (!initialized ||
+        bounds.width <= 0 ||
+        bounds.height <= 0)
+    {
         return;
+    }
 
-    int previousViewport[4];
+    GLint previousViewport[4]{};
 
-    glGetIntegerv(GL_VIEWPORT, previousViewport);
+    GLint previousScissor[4]{};
+
+    glGetIntegerv(
+        GL_VIEWPORT,
+        previousViewport
+    );
+
+    glGetIntegerv(
+        GL_SCISSOR_BOX,
+        previousScissor
+    );
+
+    const GLboolean scissorEnabled =
+        glIsEnabled(GL_SCISSOR_TEST);
+
+    glEnable(GL_SCISSOR_TEST);
 
     glViewport(
         bounds.x,
@@ -58,13 +180,14 @@ void MainPanel::render(const Rect& bounds) const
     );
 
     glEnable(GL_DEPTH_TEST);
+
     glDepthFunc(GL_LEQUAL);
 
-    float aspect =
+    const float aspect =
         static_cast<float>(bounds.width) /
-        bounds.height;
+        static_cast<float>(bounds.height);
 
-    glm::mat4 viewProjection =
+    const glm::mat4 viewProjection =
         camera.getProjectionMatrix(aspect) *
         camera.getViewMatrix();
 
@@ -82,6 +205,8 @@ void MainPanel::render(const Rect& bounds) const
         bounds.height
     );
 
+    glDepthMask(GL_TRUE);
+
     glDisable(GL_DEPTH_TEST);
 
     glViewport(
@@ -90,6 +215,16 @@ void MainPanel::render(const Rect& bounds) const
         previousViewport[2],
         previousViewport[3]
     );
+
+    glScissor(
+        previousScissor[0],
+        previousScissor[1],
+        previousScissor[2],
+        previousScissor[3]
+    );
+
+    if (!scissorEnabled)
+        glDisable(GL_SCISSOR_TEST);
 }
 
 void MainPanel::rotateCamera(
@@ -97,7 +232,16 @@ void MainPanel::rotateCamera(
     double deltaY
 )
 {
-    camera.rotate(deltaX, deltaY);
+    if (!std::isfinite(deltaX) ||
+        !std::isfinite(deltaY))
+    {
+        return;
+    }
+
+    camera.rotate(
+        deltaX,
+        deltaY
+    );
 }
 
 void MainPanel::panCamera(
@@ -106,6 +250,13 @@ void MainPanel::panCamera(
     int viewportHeight
 )
 {
+    if (viewportHeight <= 0 ||
+        !std::isfinite(deltaX) ||
+        !std::isfinite(deltaY))
+    {
+        return;
+    }
+
     camera.pan(
         deltaX,
         deltaY,
@@ -113,8 +264,13 @@ void MainPanel::panCamera(
     );
 }
 
-void MainPanel::zoomCamera(double offset)
+void MainPanel::zoomCamera(
+    double offset
+)
 {
+    if (!std::isfinite(offset))
+        return;
+
     camera.zoom(offset);
 }
 
@@ -126,6 +282,93 @@ void MainPanel::resetCamera()
 GridDimensions MainPanel::getGridDimensions() const
 {
     return grid.getDimensions();
+}
+
+bool MainPanel::isInsideDimensions(
+    const glm::dvec3& position,
+    const GridDimensions& dimensions
+) noexcept
+{
+    if (!isFinite(position))
+        return false;
+
+    const double halfX =
+        static_cast<double>(dimensions.x) * 0.5;
+
+    const double halfY =
+        static_cast<double>(dimensions.y) * 0.5;
+
+    const double halfZ =
+        static_cast<double>(dimensions.z) * 0.5;
+
+    if (!std::isfinite(halfX) ||
+        !std::isfinite(halfY) ||
+        !std::isfinite(halfZ) ||
+        halfX <= 0.0 ||
+        halfY <= 0.0 ||
+        halfZ <= 0.0)
+    {
+        return false;
+    }
+
+    return std::abs(position.x) <= halfX &&
+           std::abs(position.y) <= halfY &&
+           std::abs(position.z) <= halfZ;
+}
+
+bool MainPanel::isInsideGrid(
+    const glm::dvec3& position
+) const
+{
+    return isInsideDimensions(
+        position,
+        grid.getDimensions()
+    );
+}
+
+bool MainPanel::setGridDimensions(
+    const GridDimensions& dimensions
+)
+{
+    Grid candidate = grid;
+
+    if (!candidate.setDimensions(dimensions))
+        return false;
+
+    const GridDimensions accepted =
+        candidate.getDimensions();
+
+    const GridDimensions current =
+        grid.getDimensions();
+
+    if (current.x == accepted.x &&
+        current.y == accepted.y &&
+        current.z == accepted.z)
+    {
+        return true;
+    }
+
+    for (const auto& instance :
+        atomicScene.getInstances())
+    {
+        if (!isInsideDimensions(
+            instance.position,
+            accepted
+        ))
+        {
+            return false;
+        }
+    }
+
+    if (initialized &&
+        !gridRenderer.rebuild(candidate))
+    {
+        return false;
+    }
+
+    grid = candidate;
+
+    return true;
 }
 
 GridVisibility MainPanel::getGridVisibility() const
@@ -140,62 +383,21 @@ void MainPanel::setGridVisibility(
     gridVisibility = visibility;
 }
 
-bool MainPanel::setGridDimensions(
-    const GridDimensions& dimensions
-)
-{
-    Grid candidate = grid;
-
-    if (!candidate.setDimensions(dimensions))
-        return false;
-
-    for (const auto& instance : atomicScene.getInstances())
-    {
-        if (std::abs(instance.position.x) > dimensions.x * 0.5 ||
-            std::abs(instance.position.y) > dimensions.y * 0.5 ||
-            std::abs(instance.position.z) > dimensions.z * 0.5)
-            return false;
-    }
-
-    GridDimensions current = grid.getDimensions();
-
-    if (current.x == dimensions.x &&
-        current.y == dimensions.y &&
-        current.z == dimensions.z)
-        return true;
-
-    if (!gridRenderer.rebuild(candidate))
-        return false;
-
-    grid = candidate;
-
-    return true;
-}
-
-bool MainPanel::isInsideGrid(
-    const glm::dvec3& position
-) const
-{
-    GridDimensions dimensions = grid.getDimensions();
-
-    return std::isfinite(position.x) &&
-           std::isfinite(position.y) &&
-           std::isfinite(position.z) &&
-           std::abs(position.x) <= dimensions.x * 0.5 &&
-           std::abs(position.y) <= dimensions.y * 0.5 &&
-           std::abs(position.z) <= dimensions.z * 0.5;
-}
-
 bool MainPanel::addAtom(
     int speciesId,
     const glm::dvec3& position
 )
 {
-    return isInsideGrid(position) &&
-           atomicScene.addAtom(
-               speciesId,
-               position
-           );
+    if (!isInsideGrid(position))
+        return false;
+
+    if (!atomicScene.getCatalog().findById(speciesId))
+        return false;
+
+    return atomicScene.addAtom(
+        speciesId,
+        position
+    );
 }
 
 bool MainPanel::updateAtom(
@@ -204,12 +406,23 @@ bool MainPanel::updateAtom(
     const glm::dvec3& position
 )
 {
-    return isInsideGrid(position) &&
-           atomicScene.updateAtom(
-               instanceId,
-               speciesId,
-               position
-           );
+    if (instanceId == 0)
+        return false;
+
+    if (!isInsideGrid(position))
+        return false;
+
+    if (!atomicScene.getCatalog().findById(speciesId))
+        return false;
+
+    if (!atomicScene.findAtom(instanceId))
+        return false;
+
+    return atomicScene.updateAtom(
+        instanceId,
+        speciesId,
+        position
+    );
 }
 
 bool MainPanel::selectAtomAt(
@@ -218,96 +431,194 @@ bool MainPanel::selectAtomAt(
     double mouseY
 )
 {
+    if (!initialized ||
+        bounds.width <= 0 ||
+        bounds.height <= 0 ||
+        !std::isfinite(mouseX) ||
+        !std::isfinite(mouseY))
+    {
+        return false;
+    }
+
     if (!bounds.contains(mouseX, mouseY))
         return false;
 
-    float aspect =
+    const auto& instances =
+        atomicScene.getInstances();
+
+    if (instances.empty())
+    {
+        atomicScene.clearSelection();
+
+        return false;
+    }
+
+    const float aspect =
         static_cast<float>(bounds.width) /
-        bounds.height;
+        static_cast<float>(bounds.height);
 
-    glm::mat4 projection =
-        camera.getProjectionMatrix(aspect);
+    const glm::dmat4 projection(
+        camera.getProjectionMatrix(aspect)
+    );
 
-    glm::mat4 viewProjection =
-        projection * camera.getViewMatrix();
+    const glm::dmat4 view(
+        camera.getViewMatrix()
+    );
 
-    glm::mat4 inverse =
+    const glm::dmat4 viewProjection =
+        projection * view;
+
+    const double determinant =
+        glm::determinant(viewProjection);
+
+    if (!std::isfinite(determinant) ||
+        determinant == 0.0)
+    {
+        return false;
+    }
+
+    const glm::dmat4 inverse =
         glm::inverse(viewProjection);
 
-    float x = static_cast<float>(
+    const double x =
         2.0 * (mouseX - bounds.x) /
-        bounds.width - 1.0
-    );
+        static_cast<double>(bounds.width) -
+        1.0;
 
-    float y = static_cast<float>(
+    const double y =
         2.0 * (mouseY - bounds.y) /
-        bounds.height - 1.0
-    );
+        static_cast<double>(bounds.height) -
+        1.0;
 
-    glm::vec4 nearPoint =
-        inverse * glm::vec4(x, y, -1, 1);
+    glm::dvec4 nearPoint =
+        inverse * glm::dvec4(
+            x,
+            y,
+            -1.0,
+            1.0
+        );
 
-    glm::vec4 farPoint =
-        inverse * glm::vec4(x, y, 1, 1);
+    glm::dvec4 farPoint =
+        inverse * glm::dvec4(
+            x,
+            y,
+            1.0,
+            1.0
+        );
+
+    if (!isFinite(nearPoint) ||
+        !isFinite(farPoint) ||
+        std::abs(nearPoint.w) <= NUMERICAL_EPSILON ||
+        std::abs(farPoint.w) <= NUMERICAL_EPSILON)
+    {
+        return false;
+    }
 
     nearPoint /= nearPoint.w;
+
     farPoint /= farPoint.w;
 
-    glm::vec3 origin(nearPoint);
+    if (!isFinite(nearPoint) ||
+        !isFinite(farPoint))
+    {
+        return false;
+    }
 
-    glm::vec3 direction = glm::normalize(
-        glm::vec3(farPoint - nearPoint)
-    );
+    const glm::dvec3 origin(nearPoint);
 
-    float nearest =
-        std::numeric_limits<float>::max();
+    const glm::dvec3 displacement =
+        glm::dvec3(farPoint - nearPoint);
+
+    const double rayLength =
+        glm::length(displacement);
+
+    if (!std::isfinite(rayLength) ||
+        rayLength <= NUMERICAL_EPSILON)
+    {
+        return false;
+    }
+
+    const glm::dvec3 direction =
+        displacement / rayLength;
+
+    const double projectionScale =
+        std::abs(projection[1][1]);
+
+    if (!std::isfinite(projectionScale) ||
+        projectionScale <= NUMERICAL_EPSILON)
+    {
+        return false;
+    }
+
+    const double pixelScale =
+        2.0 * MINIMUM_PICK_RADIUS_PIXELS /
+        (
+            static_cast<double>(bounds.height) *
+            projectionScale
+        );
+
+    double nearest =
+        std::numeric_limits<double>::infinity();
 
     std::uint64_t selected = 0;
 
-    for (const auto& instance : atomicScene.getInstances())
+    for (const auto& instance : instances)
     {
-        glm::vec3 center(instance.position);
+        const glm::dvec3& center =
+            instance.position;
 
-        glm::vec4 clip =
-            viewProjection *
-            glm::vec4(center, 1.0f);
-
-        if (clip.w <= 0.0f)
+        if (!isFinite(center))
             continue;
 
-        float minimumRadius =
-            12.0f * clip.w /
-            (
-                bounds.height *
-                std::abs(projection[1][1])
+        const glm::dvec4 clip =
+            viewProjection *
+            glm::dvec4(center, 1.0);
+
+        if (!isFinite(clip) ||
+            clip.w <= NUMERICAL_EPSILON)
+        {
+            continue;
+        }
+
+        const double minimumRadius =
+            pixelScale * clip.w;
+
+        const double storedRadius =
+            static_cast<double>(
+                atomRenderer.getRadius(
+                    instance.species_id
+                )
             );
 
-        float radius = std::max(
-            atomRenderer.getRadius(instance.species_id),
-            minimumRadius
-        );
+        if (!std::isfinite(storedRadius) ||
+            storedRadius < 0.0)
+        {
+            continue;
+        }
 
-        glm::vec3 oc = origin - center;
+        const double radius =
+            std::max(
+                storedRadius,
+                minimumRadius
+            );
 
-        float b = glm::dot(oc, direction);
+        double distance = 0.0;
 
-        float c =
-            glm::dot(oc, oc) - radius * radius;
+        if (!intersectSphere(
+            origin,
+            direction,
+            center,
+            radius,
+            distance
+        ))
+        {
+            continue;
+        }
 
-        float discriminant = b * b - c;
-
-        if (discriminant < 0.0f)
+        if (distance > rayLength)
             continue;
 
-        float root = std::sqrt(discriminant);
-
-        float distance = -b - root;
-
-        if (distance < 0.0f)
-            distance = -b + root;
-
-        if (distance >= 0.0f &&
-            distance < nearest)
+        if (distance < nearest)
         {
             nearest = distance;
 
@@ -315,7 +626,7 @@ bool MainPanel::selectAtomAt(
         }
     }
 
-    if (selected)
+    if (selected != 0)
         return atomicScene.selectAtom(selected);
 
     atomicScene.clearSelection();
@@ -348,5 +659,12 @@ void MainPanel::setAtomicRenderSettings(
     const AtomicRenderSettings& settings
 )
 {
+    if (!atomRenderer.supportsRenderMode(
+        settings.mode
+    ))
+    {
+        return;
+    }
+
     atomRenderer.setSettings(settings);
 }

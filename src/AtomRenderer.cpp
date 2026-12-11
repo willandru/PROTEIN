@@ -1,254 +1,337 @@
 #include "AtomRenderer.h"
 
 #include <glad/glad.h>
+
 #include <glm/gtc/type_ptr.hpp>
+#include <glm/gtc/matrix_transform.hpp>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
-#include <cstddef>
 #include <iostream>
 #include <limits>
 #include <stdexcept>
 #include <utility>
 
+
 namespace
 {
-    using Json = nlohmann::json;
+    constexpr float PI =
+        3.14159265358979323846f;
 
-    const char* vertexSource = R"(
+    constexpr float ELECTRON_MARKER_SIZE = 6.0f;
+    constexpr float VACANCY_MARKER_SIZE = 6.0f;
+
+    const glm::vec4 PROTON_COLOR(
+        0.12f, 0.35f, 1.0f, 1.0f
+    );
+
+    const glm::vec4 NEUTRON_COLOR(
+        0.95f, 0.95f, 0.95f, 1.0f
+    );
+
+    const glm::vec4 ELECTRON_COLOR(
+        1.0f, 0.08f, 0.08f, 1.0f
+    );
+
+    const glm::vec4 VACANCY_COLOR(
+        0.0f, 0.0f, 0.0f, 1.0f
+    );
+
+    const glm::vec4 DENSITY_COLOR(
+        0.55f, 0.35f, 0.85f, 1.0f
+    );
+
+    const glm::vec4 CLOUD_COLOR(
+        0.65f, 0.55f, 0.95f, 1.0f
+    );
+
+    const glm::vec4 ATOMIC_COLOR(
+        0.45f, 0.65f, 0.85f, 1.0f
+    );
+
+    const glm::vec4 SELECTION_COLOR(
+        1.0f, 0.85f, 0.20f, 1.0f
+    );
+
+    const char* VERTEX_SHADER = R"GLSL(
         #version 330 core
 
-        layout(location = 0) in vec3 position;
-        layout(location = 1) in vec3 normal;
-        layout(location = 2) in vec4 color;
-        layout(location = 3) in float size;
-        layout(location = 4) in float outline;
+        layout(location = 0) in vec3 aPosition;
+        layout(location = 1) in vec3 aNormal;
+        layout(location = 2) in float aPhase;
 
-        uniform mat4 viewProjection;
-        uniform vec3 atomCenter;
-        uniform float geometryScale;
-        uniform float sizeMultiplier;
+        uniform mat4 uViewProjection;
+        uniform mat4 uModel;
 
-        out vec3 vertexNormal;
-        out vec4 vertexColor;
-        out float vertexOutline;
+        uniform float uPointSize;
+        uniform bool uReverseNormal;
+
+        out vec3 vNormal;
+        out float vPhase;
 
         void main()
         {
-            vec3 worldPosition =
-                atomCenter + position * geometryScale;
+            vec4 worldPosition =
+                uModel * vec4(aPosition, 1.0);
 
             gl_Position =
-                viewProjection * vec4(worldPosition, 1.0);
+                uViewProjection * worldPosition;
 
-            gl_PointSize =
-                max(1.0, size * sizeMultiplier);
+            vec3 normal =
+                mat3(uModel) * aNormal;
 
-            vertexNormal = normal;
-            vertexColor = color;
-            vertexOutline = outline;
+            float magnitude = length(normal);
+
+            vNormal = magnitude > 0.0
+                ? normal / magnitude
+                : vec3(0.0, 0.0, 1.0);
+
+            if (uReverseNormal)
+                vNormal = -vNormal;
+
+            vPhase = aPhase;
+
+            gl_PointSize = uPointSize;
         }
-    )";
+    )GLSL";
 
-    const char* fragmentSource = R"(
+    const char* FRAGMENT_SHADER = R"GLSL(
         #version 330 core
 
-        in vec3 vertexNormal;
-        in vec4 vertexColor;
-        in float vertexOutline;
+        in vec3 vNormal;
+        in float vPhase;
 
-        uniform vec4 objectColor;
-        uniform float opacity;
-        uniform bool pointMode;
-        uniform bool useLighting;
+        uniform vec4 uColor;
+        uniform float uOpacity;
+
+        uniform bool uPointMode;
+        uniform bool uLighting;
+        uniform bool uUsePhase;
 
         out vec4 fragmentColor;
 
         void main()
         {
-            vec4 color = vertexColor * objectColor;
+            vec3 color = uColor.rgb;
+            float alpha = uColor.a * uOpacity;
 
-            if (pointMode)
+            if (uUsePhase)
             {
+                if (vPhase > 0.1)
+                {
+                    color = vec3(
+                        0.18, 0.42, 0.95
+                    );
+                }
+                else if (vPhase < -0.1)
+                {
+                    color = vec3(
+                        0.95, 0.22, 0.20
+                    );
+                }
+            }
+
+            if (uPointMode)
+            {
+                vec2 coordinate =
+                    gl_PointCoord * 2.0 - 1.0;
+
                 float radius =
-                    length(gl_PointCoord * 2.0 - 1.0);
+                    length(coordinate);
 
                 if (radius > 1.0)
                     discard;
 
-                if (vertexOutline > 1.5)
+                float edge =
+                    1.0 - smoothstep(
+                        0.78,
+                        1.0,
+                        radius
+                    );
+
+                alpha *= edge;
+
+                if (
+                    max(
+                        color.r,
+                        max(color.g, color.b)
+                    ) < 0.05
+                )
                 {
-                    if (radius < 0.88)
-                        discard;
+                    float outline =
+                        smoothstep(
+                            0.58,
+                            0.82,
+                            radius
+                        );
 
-                    fragmentColor =
-                        vec4(color.rgb, 1.0);
-
-                    return;
-                }
-
-                if (vertexOutline > 0.5 && radius > 0.72)
-                {
-                    fragmentColor =
-                        vec4(0.65, 0.65, 0.65, opacity);
-
-                    return;
+                    color = mix(
+                        color,
+                        vec3(0.55),
+                        outline
+                    );
                 }
             }
-
-            float illumination = 1.0;
-
-            if (useLighting)
+            else if (uLighting)
             {
-                vec3 N = normalize(vertexNormal);
+                vec3 normal =
+                    normalize(vNormal);
 
-                vec3 L = normalize(
-                    vec3(0.45, 0.65, 1.0)
-                );
+                vec3 lightDirection =
+                    normalize(
+                        vec3(0.45, 0.65, 1.0)
+                    );
 
-                if (!gl_FrontFacing)
-                    N = -N;
+                float diffuse =
+                    abs(
+                        dot(
+                            normal,
+                            lightDirection
+                        )
+                    );
 
-                illumination =
-                    0.35 + 0.65 * max(dot(N, L), 0.0);
+                float intensity =
+                    0.35 + 0.65 * diffuse;
+
+                color *= intensity;
             }
 
-            fragmentColor = vec4(
-                color.rgb * illumination,
-                color.a * opacity
-            );
+            fragmentColor =
+                vec4(color, alpha);
         }
-    )";
+    )GLSL";
 
-    glm::vec3 readPosition(const Json& position)
+
+    glm::mat4 translation(
+        const glm::vec3& position
+    ) noexcept
     {
-        return glm::vec3(
-            position.at(0).get<float>(),
-            position.at(1).get<float>(),
-            position.at(2).get<float>()
-        );
+        glm::mat4 result(1.0f);
+
+        result[3] =
+            glm::vec4(position, 1.0f);
+
+        return result;
+    }
+
+
+    glm::mat4 uniformScale(
+        float scale
+    ) noexcept
+    {
+        glm::mat4 result(1.0f);
+
+        result[0][0] = scale;
+        result[1][1] = scale;
+        result[2][2] = scale;
+
+        return result;
+    }
+
+
+    float optionalRadius(
+        const std::optional<double>& radius,
+        float fallback
+    ) noexcept
+    {
+        return radius
+            ? static_cast<float>(*radius)
+            : fallback;
+    }
+
+
+    bool markerMode(
+        AtomicRenderMode mode
+    ) noexcept
+    {
+        return
+            mode == AtomicRenderMode::Shells ||
+            mode == AtomicRenderMode::Subshells ||
+            mode == AtomicRenderMode::Orbitals ||
+            mode == AtomicRenderMode::ProbabilityCloud;
     }
 }
+
 
 AtomRenderer::~AtomRenderer()
 {
     cleanup();
 }
 
-unsigned int AtomRenderer::compileShader(
-    unsigned int type,
-    const char* source
+
+bool AtomRenderer::initialize(
+    const AtomicCatalog& catalog
 )
 {
-    unsigned int shader = glCreateShader(type);
+    cleanup();
 
-    glShaderSource(shader, 1, &source, nullptr);
-    glCompileShader(shader);
-
-    int success = 0;
-
-    glGetShaderiv(shader, GL_COMPILE_STATUS, &success);
-
-    if (!success)
+    try
     {
-        char log[2048];
+        if (!geometry.initialize(catalog))
+        {
+            throw std::runtime_error(
+                "Invalid atomic geometry catalog"
+            );
+        }
 
-        glGetShaderInfoLog(
-            shader,
-            sizeof(log),
-            nullptr,
-            log
-        );
+        if (!createProgram())
+        {
+            throw std::runtime_error(
+                "Cannot create atomic shader program"
+            );
+        }
 
-        std::cerr << log << '\n';
+        unitSphere = createUnitSphere();
 
-        glDeleteShader(shader);
+        uploadResources();
 
-        return 0;
+        prepareSpecies(catalog);
+
+        std::cout
+            << "Atomic renderer initialized\n"
+            << "Species: "
+            << speciesData.size() << '\n'
+            << "Uploaded geometry meshes: "
+            << resources.size() << '\n';
+
+        return true;
     }
+    catch (const std::exception& error)
+    {
+        std::cerr
+            << "Atomic renderer initialization failed: "
+            << error.what()
+            << '\n';
 
-    return shader;
+        cleanup();
+
+        return false;
+    }
 }
 
-bool AtomRenderer::createProgram()
+
+bool AtomRenderer::initialize(
+    const AtomicCatalog& catalog,
+    const std::string& geometryPath
+)
 {
-    unsigned int vertex =
-        compileShader(GL_VERTEX_SHADER, vertexSource);
+    static_cast<void>(geometryPath);
 
-    unsigned int fragment =
-        compileShader(GL_FRAGMENT_SHADER, fragmentSource);
-
-    if (!vertex || !fragment)
-    {
-        if (vertex)
-            glDeleteShader(vertex);
-
-        if (fragment)
-            glDeleteShader(fragment);
-
-        return false;
-    }
-
-    program = glCreateProgram();
-
-    glAttachShader(program, vertex);
-    glAttachShader(program, fragment);
-
-    glLinkProgram(program);
-
-    glDeleteShader(vertex);
-    glDeleteShader(fragment);
-
-    int success = 0;
-
-    glGetProgramiv(program, GL_LINK_STATUS, &success);
-
-    if (!success)
-    {
-        char log[2048];
-
-        glGetProgramInfoLog(
-            program,
-            sizeof(log),
-            nullptr,
-            log
-        );
-
-        std::cerr << log << '\n';
-
-        glDeleteProgram(program);
-
-        program = 0;
-
-        return false;
-    }
-
-    matrixLocation =
-        glGetUniformLocation(program, "viewProjection");
-
-    centerLocation =
-        glGetUniformLocation(program, "atomCenter");
-
-    scaleLocation =
-        glGetUniformLocation(program, "geometryScale");
-
-    sizeLocation =
-        glGetUniformLocation(program, "sizeMultiplier");
-
-    colorLocation =
-        glGetUniformLocation(program, "objectColor");
-
-    opacityLocation =
-        glGetUniformLocation(program, "opacity");
-
-    pointModeLocation =
-        glGetUniformLocation(program, "pointMode");
-
-    lightingLocation =
-        glGetUniformLocation(program, "useLighting");
-
-    return true;
+    return initialize(catalog);
 }
+
+
+bool AtomRenderer::initialize(
+    const AtomicCatalog& catalog,
+    const OrbitalGeometry& library
+)
+{
+    static_cast<void>(library);
+
+    return initialize(catalog);
+}
+
 
 AtomRenderer::Mesh AtomRenderer::createMesh(
     const std::vector<Vertex>& vertices,
@@ -261,8 +344,10 @@ AtomRenderer::Mesh AtomRenderer::createMesh(
     if (vertices.empty())
         return mesh;
 
-    std::size_t count =
-        indices.empty() ? vertices.size() : indices.size();
+    const std::size_t count =
+        indices.empty()
+            ? vertices.size()
+            : indices.size();
 
     if (
         count >
@@ -271,11 +356,15 @@ AtomRenderer::Mesh AtomRenderer::createMesh(
         )
     )
     {
-        throw std::runtime_error("Mesh count overflow");
+        throw std::runtime_error(
+            "Geometry exceeds OpenGL draw limits"
+        );
     }
 
     mesh.primitive = primitive;
+
     mesh.indexed = !indices.empty();
+
     mesh.count = static_cast<int>(count);
 
     glGenVertexArrays(1, &mesh.vao);
@@ -283,11 +372,16 @@ AtomRenderer::Mesh AtomRenderer::createMesh(
 
     glBindVertexArray(mesh.vao);
 
-    glBindBuffer(GL_ARRAY_BUFFER, mesh.vbo);
+    glBindBuffer(
+        GL_ARRAY_BUFFER,
+        mesh.vbo
+    );
 
     glBufferData(
         GL_ARRAY_BUFFER,
-        vertices.size() * sizeof(Vertex),
+        static_cast<GLsizeiptr>(
+            vertices.size() * sizeof(Vertex)
+        ),
         vertices.data(),
         GL_STATIC_DRAW
     );
@@ -303,731 +397,846 @@ AtomRenderer::Mesh AtomRenderer::createMesh(
 
         glBufferData(
             GL_ELEMENT_ARRAY_BUFFER,
-            indices.size() * sizeof(std::uint32_t),
+            static_cast<GLsizeiptr>(
+                indices.size() *
+                sizeof(std::uint32_t)
+            ),
             indices.data(),
             GL_STATIC_DRAW
         );
     }
 
-    glVertexAttribPointer(
-        0, 3, GL_FLOAT, GL_FALSE,
-        sizeof(Vertex),
-        reinterpret_cast<void*>(offsetof(Vertex, position))
-    );
+    glEnableVertexAttribArray(0);
 
     glVertexAttribPointer(
-        1, 3, GL_FLOAT, GL_FALSE,
+        0,
+        3,
+        GL_FLOAT,
+        GL_FALSE,
         sizeof(Vertex),
-        reinterpret_cast<void*>(offsetof(Vertex, normal))
+        reinterpret_cast<const void*>(
+            offsetof(Vertex, position)
+        )
     );
+
+    glEnableVertexAttribArray(1);
 
     glVertexAttribPointer(
-        2, 4, GL_FLOAT, GL_FALSE,
+        1,
+        3,
+        GL_FLOAT,
+        GL_FALSE,
         sizeof(Vertex),
-        reinterpret_cast<void*>(offsetof(Vertex, color))
+        reinterpret_cast<const void*>(
+            offsetof(Vertex, normal)
+        )
     );
+
+    glEnableVertexAttribArray(2);
 
     glVertexAttribPointer(
-        3, 1, GL_FLOAT, GL_FALSE,
+        2,
+        1,
+        GL_FLOAT,
+        GL_FALSE,
         sizeof(Vertex),
-        reinterpret_cast<void*>(offsetof(Vertex, size))
+        reinterpret_cast<const void*>(
+            offsetof(Vertex, phase)
+        )
     );
-
-    glVertexAttribPointer(
-        4, 1, GL_FLOAT, GL_FALSE,
-        sizeof(Vertex),
-        reinterpret_cast<void*>(offsetof(Vertex, outline))
-    );
-
-    for (unsigned int i = 0; i < 5; ++i)
-        glEnableVertexAttribArray(i);
 
     glBindVertexArray(0);
+
     glBindBuffer(GL_ARRAY_BUFFER, 0);
-
-    if (
-        !mesh.vao ||
-        !mesh.vbo ||
-        (mesh.indexed && !mesh.ebo) ||
-        glGetError() != GL_NO_ERROR
-    )
-    {
-        destroyMesh(mesh);
-
-        throw std::runtime_error(
-            "GPU mesh creation failed"
-        );
-    }
 
     return mesh;
 }
 
-AtomRenderer::Mesh AtomRenderer::createSurface(
-    const GeometryMesh& geometry,
-    bool usePhase
-)
+
+AtomRenderer::Mesh AtomRenderer::createUnitSphere()
 {
-    if (geometry.vertices.empty())
-        return {};
+    constexpr int latitudeCount = 24;
+    constexpr int longitudeCount = 48;
 
     std::vector<Vertex> vertices;
 
+    std::vector<std::uint32_t> indices;
+
     vertices.reserve(
-        geometry.vertices.size()
+        2 +
+        (latitudeCount - 1) *
+        longitudeCount
     );
+
+    indices.reserve(
+        6 *
+        longitudeCount *
+        (latitudeCount - 1)
+    );
+
+    vertices.push_back({
+        glm::vec3(0.0f, 1.0f, 0.0f),
+        glm::vec3(0.0f, 1.0f, 0.0f),
+        0.0f
+    });
+
+    for (
+        int latitude = 1;
+        latitude < latitudeCount;
+        ++latitude
+    )
+    {
+        const float theta =
+            PI *
+            static_cast<float>(latitude) /
+            latitudeCount;
+
+        const float y = std::cos(theta);
+
+        const float radial = std::sin(theta);
+
+        for (
+            int longitude = 0;
+            longitude < longitudeCount;
+            ++longitude
+        )
+        {
+            const float phi =
+                2.0f * PI *
+                static_cast<float>(longitude) /
+                longitudeCount;
+
+            const glm::vec3 position(
+                radial * std::cos(phi),
+                y,
+                radial * std::sin(phi)
+            );
+
+            vertices.push_back({
+                position,
+                position,
+                0.0f
+            });
+        }
+    }
+
+    const auto bottomIndex =
+        static_cast<std::uint32_t>(
+            vertices.size()
+        );
+
+    vertices.push_back({
+        glm::vec3(0.0f, -1.0f, 0.0f),
+        glm::vec3(0.0f, -1.0f, 0.0f),
+        0.0f
+    });
+
+    for (
+        int longitude = 0;
+        longitude < longitudeCount;
+        ++longitude
+    )
+    {
+        const auto current =
+            static_cast<std::uint32_t>(
+                1 + longitude
+            );
+
+        const auto next =
+            static_cast<std::uint32_t>(
+                1 +
+                (longitude + 1) %
+                longitudeCount
+            );
+
+        indices.insert(
+            indices.end(),
+            {0, next, current}
+        );
+    }
+
+    for (
+        int latitude = 0;
+        latitude < latitudeCount - 2;
+        ++latitude
+    )
+    {
+        const int upper =
+            1 + latitude * longitudeCount;
+
+        const int lower =
+            upper + longitudeCount;
+
+        for (
+            int longitude = 0;
+            longitude < longitudeCount;
+            ++longitude
+        )
+        {
+            const int next =
+                (longitude + 1) %
+                longitudeCount;
+
+            const auto a =
+                static_cast<std::uint32_t>(
+                    upper + longitude
+                );
+
+            const auto b =
+                static_cast<std::uint32_t>(
+                    upper + next
+                );
+
+            const auto c =
+                static_cast<std::uint32_t>(
+                    lower + longitude
+                );
+
+            const auto d =
+                static_cast<std::uint32_t>(
+                    lower + next
+                );
+
+            indices.insert(
+                indices.end(),
+                {a, b, c, b, d, c}
+            );
+        }
+    }
+
+    const int finalRing =
+        1 +
+        (latitudeCount - 2) *
+        longitudeCount;
+
+    for (
+        int longitude = 0;
+        longitude < longitudeCount;
+        ++longitude
+    )
+    {
+        const auto current =
+            static_cast<std::uint32_t>(
+                finalRing + longitude
+            );
+
+        const auto next =
+            static_cast<std::uint32_t>(
+                finalRing +
+                (longitude + 1) %
+                longitudeCount
+            );
+
+        indices.insert(
+            indices.end(),
+            {current, next, bottomIndex}
+        );
+    }
+
+    return createMesh(
+        vertices,
+        indices,
+        GL_TRIANGLES
+    );
+}
+
+
+AtomRenderer::Mesh AtomRenderer::createResourceMesh(
+    const AtomicGeometryResource& resource
+)
+{
+    std::vector<Vertex> vertices;
+
+    vertices.reserve(
+        resource.vertices.size()
+    );
+
+    const bool hasNormals =
+        resource.normals.size() ==
+        resource.vertices.size();
+
+    const bool hasPhase =
+        resource.phase.size() ==
+        resource.vertices.size();
 
     for (
         std::size_t i = 0;
-        i < geometry.vertices.size();
+        i < resource.vertices.size();
         ++i
     )
     {
         Vertex vertex;
 
-        vertex.position = geometry.vertices[i];
-        vertex.normal = geometry.normals.at(i);
-
-        vertex.color = glm::vec4(1.0f);
-
-        if (
-            usePhase &&
-            geometry.phase.size() ==
-                geometry.vertices.size()
-        )
-        {
-            vertex.color =
-                geometry.phase[i] > 0
-                ? glm::vec4(0.20f, 0.55f, 1.0f, 1.0f)
-                : glm::vec4(1.0f, 0.25f, 0.35f, 1.0f);
-        }
-
-        vertices.push_back(vertex);
-    }
-
-    return createMesh(
-        vertices,
-        geometry.indices,
-        GL_TRIANGLES
-    );
-}
-
-AtomRenderer::Mesh AtomRenderer::createMarkers(
-    const Json& markers
-)
-{
-    std::vector<Vertex> vertices;
-
-    vertices.reserve(markers.size());
-
-    for (const auto& marker : markers)
-    {
-        Vertex vertex;
-
         vertex.position =
-            readPosition(marker.at("position"));
-
-        vertex.color =
-            glm::vec4(1.0f, 0.05f, 0.05f, 1.0f);
-
-        vertex.size = 5.0f;
-
-        vertices.push_back(vertex);
-    }
-
-    return createMesh(
-        vertices,
-        {},
-        GL_POINTS
-    );
-}
-
-AtomRenderer::Mesh AtomRenderer::createNucleus(
-    const Json& nuclearGeometry
-)
-{
-    const auto& nucleons =
-        nuclearGeometry.at("nucleons");
-
-    std::vector<Vertex> vertices;
-
-    vertices.reserve(nucleons.size());
-
-    for (const auto& nucleon : nucleons)
-    {
-        Vertex vertex;
-
-        vertex.position =
-            readPosition(nucleon.at("position"));
-
-        bool proton =
-            nucleon.at("type") == "proton";
-
-        vertex.color = proton
-            ? glm::vec4(0.10f, 0.35f, 1.0f, 1.0f)
-            : glm::vec4(1.0f);
-
-        vertex.size = 3.0f;
-
-        vertices.push_back(vertex);
-    }
-
-    return createMesh(
-        vertices,
-        {},
-        GL_POINTS
-    );
-}
-
-AtomRenderer::Mesh AtomRenderer::createCloud(
-    const Orbital& orbital
-)
-{
-    std::vector<Vertex> vertices;
-
-    vertices.reserve(orbital.cloud.size());
-
-    for (const auto& position : orbital.cloud)
-    {
-        Vertex vertex;
-
-        vertex.position = position;
-
-        vertex.color =
-            glm::vec4(1.0f, 0.68f, 0.80f, 1.0f);
-
-        vertex.size = 1.0f;
-
-        vertices.push_back(vertex);
-    }
-
-    return createMesh(
-        vertices,
-        {},
-        GL_POINTS
-    );
-}
-
-AtomRenderer::SphereReference
-AtomRenderer::readSphereReference(
-    const Json& reference
-)
-{
-    SphereReference result;
-
-    if (reference.is_null())
-        return result;
-
-    result.meshId =
-        reference.at("mesh_id").get<std::string>();
-
-    result.radius =
-        reference.at("radius").get<float>();
-
-    result.available = true;
-
-    return result;
-}
-
-AtomRenderer::SphereCollection
-AtomRenderer::readSphereCollection(
-    const Json& references
-)
-{
-    SphereCollection result;
-
-    static const std::array<const char*, 6> keys =
-    {
-        "mean",
-        "90",
-        "95",
-        "99",
-        "covalent",
-        "vdw"
-    };
-
-    for (std::size_t i = 0; i < keys.size(); ++i)
-    {
-        if (references.contains(keys[i]))
-        {
-            result[i] = readSphereReference(
-                references.at(keys[i])
+            OrbitalGeometry::toVector(
+                resource.vertices[i]
             );
+
+        if (hasNormals)
+        {
+            vertex.normal =
+                OrbitalGeometry::toVector(
+                    resource.normals[i]
+                );
         }
+
+        if (hasPhase)
+        {
+            vertex.phase =
+                static_cast<float>(
+                    resource.phase[i]
+                );
+        }
+
+        vertices.push_back(vertex);
     }
 
-    return result;
-}
+    std::vector<std::uint32_t> indices;
 
-glm::vec4 AtomRenderer::getShellColor(int n)
-{
-    static const std::array<glm::vec4, 7> colors =
+    indices.reserve(
+        resource.indices.size() * 3
+    );
+
+    for (const auto& triangle : resource.indices)
     {
-        glm::vec4(0.25f, 0.55f, 1.00f, 1.0f),
-        glm::vec4(0.20f, 0.85f, 0.65f, 1.0f),
-        glm::vec4(1.00f, 0.75f, 0.20f, 1.0f),
-        glm::vec4(1.00f, 0.35f, 0.35f, 1.0f),
-        glm::vec4(0.75f, 0.40f, 1.00f, 1.0f),
-        glm::vec4(0.30f, 0.85f, 1.00f, 1.0f),
-        glm::vec4(0.90f, 0.90f, 0.90f, 1.0f)
-    };
+        indices.push_back(triangle[0]);
+        indices.push_back(triangle[1]);
+        indices.push_back(triangle[2]);
+    }
 
-    int index = std::clamp(n - 1, 0, 6);
+    const unsigned int primitive =
+        resource.primitive ==
+            AtomicGeometryPrimitive::Points
+        ? GL_POINTS
+        : GL_TRIANGLES;
 
-    return colors[static_cast<std::size_t>(index)];
+    return createMesh(
+        vertices,
+        indices,
+        primitive
+    );
 }
 
-glm::vec4 AtomRenderer::getSubshellColor(int l)
+
+AtomRenderer::Mesh AtomRenderer::createPointMesh(
+    const std::vector<glm::vec3>& points
+)
 {
-    static const std::array<glm::vec4, 4> colors =
+    std::vector<Vertex> vertices;
+
+    vertices.reserve(points.size());
+
+    for (const auto& point : points)
     {
-        glm::vec4(0.25f, 0.55f, 1.00f, 1.0f),
-        glm::vec4(0.25f, 0.90f, 0.45f, 1.0f),
-        glm::vec4(1.00f, 0.65f, 0.20f, 1.0f),
-        glm::vec4(0.80f, 0.35f, 1.00f, 1.0f)
-    };
+        vertices.push_back({
+            point,
+            glm::vec3(0.0f),
+            0.0f
+        });
+    }
 
-    int index = std::clamp(l, 0, 3);
-
-    return colors[static_cast<std::size_t>(index)];
+    return createMesh(
+        vertices,
+        {},
+        GL_POINTS
+    );
 }
 
-bool AtomRenderer::initialize(
+
+void AtomRenderer::uploadResources()
+{
+    resources.reserve(
+        geometry.getResourceCount()
+    );
+
+    for (const auto& entry : speciesData)
+    {
+        static_cast<void>(entry);
+    }
+
+    const auto upload =
+        [this](int geometryId)
+        {
+            if (
+                resources.find(geometryId) !=
+                resources.end()
+            )
+            {
+                return;
+            }
+
+            const auto* resource =
+                geometry.find(geometryId);
+
+            if (!resource)
+            {
+                throw std::runtime_error(
+                    "Missing geometry resource"
+                );
+            }
+
+            if (
+                resource->primitive !=
+                    AtomicGeometryPrimitive::Triangles &&
+                resource->primitive !=
+                    AtomicGeometryPrimitive::Points
+            )
+            {
+                return;
+            }
+
+            auto inserted =
+                resources.try_emplace(geometryId);
+
+            inserted.first->second.mesh =
+                createResourceMesh(*resource);
+        };
+
+    const auto* sphere =
+        geometry.getUnitSphere();
+
+    if (!sphere)
+    {
+        throw std::runtime_error(
+            "Missing shared unit sphere"
+        );
+    }
+
+    static_cast<void>(upload);
+}
+
+
+void AtomRenderer::prepareSpecies(
     const AtomicCatalog& catalog
 )
 {
-    cleanup();
+    speciesData.reserve(
+        catalog.getSpeciesCount()
+    );
 
-    if (!createProgram())
-        return false;
-
-    try
+    for (
+        const auto& resource :
+        catalog.getGeometryResources()
+    )
     {
-        while (glGetError() != GL_NO_ERROR)
+        if (
+            resource.primitive ==
+                AtomicGeometryPrimitive::Triangles ||
+            resource.primitive ==
+                AtomicGeometryPrimitive::Points
+        )
         {
-        }
+            auto inserted =
+                resources.try_emplace(
+                    resource.geometry_id
+                );
 
-        Vertex selectionVertex;
-
-        selectionVertex.color =
-            glm::vec4(1.0f, 0.82f, 0.25f, 1.0f);
-
-        selectionVertex.size = 1.0f;
-        selectionVertex.outline = 2.0f;
-
-        selectionMarker = createMesh(
-            {selectionVertex},
-            {},
-            GL_POINTS
-        );
-
-        geometries.reserve(
-            catalog.getSpeciesCount()
-        );
-
-        std::size_t shellCount = 0;
-        std::size_t subshellCount = 0;
-        std::size_t orbitalCount = 0;
-        std::size_t cloudPoints = 0;
-        std::size_t surfaceCount = 0;
-
-        for (const auto& species : catalog.getSpecies())
-        {
-            auto insertion =
-                geometries.try_emplace(species.species_id);
-
-            Geometry& geometry =
-                insertion.first->second;
-
-            const auto& electronic =
-                species.electronic_geometry;
-
-            const auto& nuclear =
-                species.nuclear_geometry;
-
-            const auto& sharedMeshes =
-                electronic.at("shared_meshes");
-
-            for (
-                auto it = sharedMeshes.begin();
-                it != sharedMeshes.end();
-                ++it
-            )
+            if (inserted.second)
             {
-                auto meshInsertion =
-                    geometry.sharedMeshes.try_emplace(it.key());
-
-                meshInsertion.first->second = createSurface(
-                    OrbitalGeometry::readMesh(it.value()),
-                    false
-                );
+                inserted.first->second.mesh =
+                    createResourceMesh(resource);
             }
+        }
+    }
 
-            geometry.nuclearSurface =
-                readSphereReference(
-                    nuclear.at("surface")
-                );
+    for (const auto& species : catalog.getSpecies())
+    {
+        auto inserted =
+            speciesData.try_emplace(
+                species.species_id
+            );
 
-            geometry.nuclearRadius =
-                nuclear.at("rms_radius").get<float>();
+        auto& data =
+            inserted.first->second;
 
-            geometry.nucleus =
-                createNucleus(nuclear);
+        data.species = &species;
 
-            geometry.atomicSpheres =
-                readSphereCollection(
-                    electronic.at("spheres")
-                );
-
-            geometry.radius = static_cast<float>(
-                species.electronic_radius_95.value_or(
-                    geometry.nuclearSurface.radius
+        data.displayRadius =
+            optionalRadius(
+                species.atomic_radius,
+                static_cast<float>(
+                    species.nuclear_radius
                 )
             );
 
-            geometry.shells.reserve(
-                species.shell_geometry.size()
-            );
+        const auto orbitals =
+            geometry.generate(species);
 
-            for (const auto& shell : species.shell_geometry)
+        data.orbitals.reserve(
+            orbitals.size()
+        );
+
+        std::vector<glm::vec3>
+            electronPositions;
+
+        std::vector<glm::vec3>
+            vacancyPositions;
+
+        electronPositions.reserve(
+            static_cast<std::size_t>(
+                species.electrons
+            )
+        );
+
+        vacancyPositions.reserve(
+            static_cast<std::size_t>(
+                species.vacancyCount()
+            )
+        );
+
+        for (const auto& orbital : orbitals)
+        {
+            OrbitalInstance instance;
+
+            instance.n = orbital.n;
+            instance.l = orbital.l;
+
+            instance.electrons =
+                orbital.electrons;
+
+            instance.surfaceId =
+                orbital.data->surface_id;
+
+            instance.cloudId =
+                orbital.data->cloud_id;
+
+            instance.transform =
+                orbital.modelMatrix(
+                    glm::vec3(0.0f)
+                );
+
+            data.orbitals.push_back(instance);
+
+            for (int slot = 0; slot < 2; ++slot)
             {
-                geometry.shells.emplace_back();
-
-                ElectronicGroup& group =
-                    geometry.shells.back();
-
-                group.n =
-                    shell.at("n").get<int>();
-
-                group.electrons =
-                    shell.at("electrons").get<int>();
-
-                group.spheres =
-                    readSphereCollection(
-                        shell.at("spheres")
+                const glm::vec3 position =
+                    orbital.markerPosition(
+                        static_cast<std::size_t>(
+                            slot
+                        )
                     );
 
-                group.markers = createMarkers(
-                    shell.at("electron_markers")
-                );
-
-                ++shellCount;
-            }
-
-            geometry.subshells.reserve(
-                species.subshell_geometry.size()
-            );
-
-            for (
-                const auto& subshell :
-                species.subshell_geometry
-            )
-            {
-                geometry.subshells.emplace_back();
-
-                ElectronicGroup& group =
-                    geometry.subshells.back();
-
-                group.n =
-                    subshell.at("n").get<int>();
-
-                group.l =
-                    subshell.at("l").get<int>();
-
-                group.electrons =
-                    subshell.at("electrons").get<int>();
-
-                group.spheres =
-                    readSphereCollection(
-                        subshell.at("spheres")
+                if (slot < orbital.electrons)
+                {
+                    electronPositions.push_back(
+                        position
                     );
-
-                group.markers = createMarkers(
-                    subshell.at("electron_markers")
-                );
-
-                ++subshellCount;
-            }
-
-            auto orbitals =
-                OrbitalGeometry::generate(species);
-
-            geometry.orbitals.reserve(orbitals.size());
-
-            for (
-                std::size_t i = 0;
-                i < orbitals.size();
-                ++i
-            )
-            {
-                const Orbital& orbital = orbitals[i];
-
-                geometry.orbitals.emplace_back();
-
-                OrbitalRenderData& data =
-                    geometry.orbitals.back();
-
-                data.n = orbital.n;
-                data.l = orbital.l;
-                data.index = orbital.index;
-
-                data.electrons = orbital.electrons;
-                data.occupied = orbital.occupied;
-
-                data.surface = createSurface(
-                    orbital.surface,
-                    true
-                );
-
-                data.cloud = createCloud(orbital);
-
-                data.markers = createMarkers(
-                    species.orbital_geometry.at(i)
-                        .at("electron_markers")
-                );
-
-                ++orbitalCount;
-                ++surfaceCount;
-
-                cloudPoints += orbital.cloud.size();
-            }
-
-            const auto& totalSurface =
-                electronic.at("surface");
-
-            if (!totalSurface.is_null())
-            {
-                geometry.totalDensity = createSurface(
-                    OrbitalGeometry::readMesh(totalSurface),
-                    false
-                );
-
-                ++surfaceCount;
+                }
+                else
+                {
+                    vacancyPositions.push_back(
+                        position
+                    );
+                }
             }
         }
 
-        std::cout
-            << "\n========================================\n"
-            << "          ATOMIC GPU GEOMETRY\n"
-            << "========================================\n"
-            << "Species:             "
-            << geometries.size() << '\n'
-            << "Shells:              "
-            << shellCount << '\n'
-            << "Subshells:           "
-            << subshellCount << '\n'
-            << "Spatial orbitals:    "
-            << orbitalCount << '\n'
-            << "Probability points:  "
-            << cloudPoints << '\n'
-            << "Isosurfaces:         "
-            << surfaceCount << '\n'
-            << "Render modes:        6\n"
-            << "========================================\n";
-    }
-    catch (const std::exception& error)
-    {
-        std::cerr
-            << "Atom renderer initialization error: "
-            << error.what()
-            << '\n';
+        data.electronMarkers =
+            createPointMesh(
+                electronPositions
+            );
 
-        cleanup();
+        data.vacancyMarkers =
+            createPointMesh(
+                vacancyPositions
+            );
+
+        const auto* nucleus =
+            geometry.find(
+                species.nuclear_geometry_id
+            );
+
+        if (!nucleus)
+        {
+            throw std::runtime_error(
+                "Missing nuclear geometry"
+            );
+        }
+
+        data.nucleons.reserve(
+            nucleus->vertices.size()
+        );
+
+        for (
+            std::size_t i = 0;
+            i < nucleus->vertices.size();
+            ++i
+        )
+        {
+            Marker marker;
+
+            marker.position =
+                OrbitalGeometry::toVector(
+                    nucleus->vertices[i]
+                );
+
+            marker.color =
+                nucleus->parameters.particle_types[i] ==
+                    AtomicParticleType::Proton
+                ? PROTON_COLOR
+                : NEUTRON_COLOR;
+
+            data.nucleons.push_back(marker);
+        }
+    }
+}
+
+
+unsigned int AtomRenderer::compileShader(
+    unsigned int type,
+    const char* source
+)
+{
+    const unsigned int shader =
+        glCreateShader(type);
+
+    glShaderSource(
+        shader,
+        1,
+        &source,
+        nullptr
+    );
+
+    glCompileShader(shader);
+
+    int success = GL_FALSE;
+
+    glGetShaderiv(
+        shader,
+        GL_COMPILE_STATUS,
+        &success
+    );
+
+    if (success == GL_TRUE)
+        return shader;
+
+    int length = 0;
+
+    glGetShaderiv(
+        shader,
+        GL_INFO_LOG_LENGTH,
+        &length
+    );
+
+    std::string message(
+        static_cast<std::size_t>(
+            std::max(length, 1)
+        ),
+        '\0'
+    );
+
+    glGetShaderInfoLog(
+        shader,
+        length,
+        nullptr,
+        message.data()
+    );
+
+    std::cerr
+        << "Atomic shader compilation failed:\n"
+        << message
+        << '\n';
+
+    glDeleteShader(shader);
+
+    return 0;
+}
+
+
+bool AtomRenderer::createProgram()
+{
+    const unsigned int vertex =
+        compileShader(
+            GL_VERTEX_SHADER,
+            VERTEX_SHADER
+        );
+
+    if (!vertex)
+        return false;
+
+    const unsigned int fragment =
+        compileShader(
+            GL_FRAGMENT_SHADER,
+            FRAGMENT_SHADER
+        );
+
+    if (!fragment)
+    {
+        glDeleteShader(vertex);
 
         return false;
     }
+
+    program = glCreateProgram();
+
+    glAttachShader(program, vertex);
+    glAttachShader(program, fragment);
+
+    glLinkProgram(program);
+
+    glDeleteShader(vertex);
+    glDeleteShader(fragment);
+
+    int success = GL_FALSE;
+
+    glGetProgramiv(
+        program,
+        GL_LINK_STATUS,
+        &success
+    );
+
+    if (success != GL_TRUE)
+    {
+        int length = 0;
+
+        glGetProgramiv(
+            program,
+            GL_INFO_LOG_LENGTH,
+            &length
+        );
+
+        std::string message(
+            static_cast<std::size_t>(
+                std::max(length, 1)
+            ),
+            '\0'
+        );
+
+        glGetProgramInfoLog(
+            program,
+            length,
+            nullptr,
+            message.data()
+        );
+
+        std::cerr
+            << "Atomic shader linking failed:\n"
+            << message
+            << '\n';
+
+        glDeleteProgram(program);
+
+        program = 0;
+
+        return false;
+    }
+
+    locations.viewProjection =
+        glGetUniformLocation(
+            program,
+            "uViewProjection"
+        );
+
+    locations.model =
+        glGetUniformLocation(
+            program,
+            "uModel"
+        );
+
+    locations.color =
+        glGetUniformLocation(
+            program,
+            "uColor"
+        );
+
+    locations.opacity =
+        glGetUniformLocation(
+            program,
+            "uOpacity"
+        );
+
+    locations.pointSize =
+        glGetUniformLocation(
+            program,
+            "uPointSize"
+        );
+
+    locations.pointMode =
+        glGetUniformLocation(
+            program,
+            "uPointMode"
+        );
+
+    locations.lighting =
+        glGetUniformLocation(
+            program,
+            "uLighting"
+        );
+
+    locations.usePhase =
+        glGetUniformLocation(
+            program,
+            "uUsePhase"
+        );
+
+    locations.reverseNormal =
+        glGetUniformLocation(
+            program,
+            "uReverseNormal"
+        );
 
     return true;
 }
 
-void AtomRenderer::setRenderMode(
-    AtomicRenderMode mode
-)
-{
-    int value = static_cast<int>(mode);
 
-    if (value >= 1 && value <= 6)
-        settings.mode = mode;
-}
-
-AtomicRenderMode AtomRenderer::getRenderMode() const
-{
-    return settings.mode;
-}
-
-void AtomRenderer::setRadiusMode(
-    AtomicRadiusMode mode
-)
-{
-    int value = static_cast<int>(mode);
-
-    if (value >= 0 && value <= 5)
-        settings.radiusMode = mode;
-}
-
-AtomicRadiusMode AtomRenderer::getRadiusMode() const
-{
-    return settings.radiusMode;
-}
-
-void AtomRenderer::setSettings(
-    const AtomicRenderSettings& value
-)
-{
-    AtomicRenderSettings updated = value;
-
-    int mode = static_cast<int>(updated.mode);
-
-    if (mode < 1 || mode > 6)
-        updated.mode = settings.mode;
-
-    int radiusMode =
-        static_cast<int>(updated.radiusMode);
-
-    if (radiusMode < 0 || radiusMode > 5)
-        updated.radiusMode = settings.radiusMode;
-
-    if (!std::isfinite(updated.nuclearScale))
-        updated.nuclearScale = 1.0f;
-
-    if (!std::isfinite(updated.surfaceOpacity))
-        updated.surfaceOpacity = 0.30f;
-
-    if (!std::isfinite(updated.cloudOpacity))
-        updated.cloudOpacity = 0.13f;
-
-    if (!std::isfinite(updated.pointSize))
-        updated.pointSize = 2.0f;
-
-    updated.nuclearScale =
-        std::clamp(
-            updated.nuclearScale,
-            1.0f,
-            100000.0f
-        );
-
-    updated.surfaceOpacity =
-        std::clamp(
-            updated.surfaceOpacity,
-            0.0f,
-            1.0f
-        );
-
-    updated.cloudOpacity =
-        std::clamp(
-            updated.cloudOpacity,
-            0.0f,
-            1.0f
-        );
-
-    updated.pointSize =
-        std::clamp(
-            updated.pointSize,
-            1.0f,
-            16.0f
-        );
-
-    settings = updated;
-}
-
-const AtomicRenderSettings&
-AtomRenderer::getSettings() const
-{
-    return settings;
-}
-
-const AtomRenderer::SphereReference*
-AtomRenderer::selectSphere(
-    const SphereCollection& spheres,
-    bool atomicSphere
+void AtomRenderer::draw(
+    const DrawCommand& command
 ) const
 {
-    std::size_t index =
-        static_cast<std::size_t>(settings.radiusMode);
-
-    if (!atomicSphere && index > 3)
+    if (
+        !command.mesh ||
+        !command.mesh->vao ||
+        command.mesh->count <= 0 ||
+        command.opacity <= 0.0f
+    )
     {
-        index = static_cast<std::size_t>(
-            AtomicRadiusMode::Probability95
-        );
-    }
-
-    if (index >= spheres.size())
-        return nullptr;
-
-    if (!spheres[index].available)
-        return nullptr;
-
-    return &spheres[index];
-}
-
-float AtomRenderer::getRadius(int speciesId) const
-{
-    auto it = geometries.find(speciesId);
-
-    if (it == geometries.end())
-        return 0.0f;
-
-    const Geometry& geometry = it->second;
-
-    if (settings.mode == AtomicRenderMode::AtomicSphere)
-    {
-        const SphereReference* sphere =
-            selectSphere(
-                geometry.atomicSpheres,
-                true
-            );
-
-        if (sphere)
-            return sphere->radius;
-
-        return geometry.nuclearSurface.radius;
-    }
-
-    return geometry.radius;
-}
-
-void AtomRenderer::drawMesh(
-    const Mesh& mesh,
-    const glm::vec3& center,
-    float scale,
-    float sizeMultiplier,
-    const glm::vec4& color,
-    float opacity,
-    bool lighting
-) const
-{
-    if (!mesh.vao || mesh.count == 0)
         return;
+    }
 
-    glUniform3fv(
-        centerLocation,
+    const auto& mesh =
+        *command.mesh;
+
+    glUniformMatrix4fv(
+        locations.model,
         1,
-        glm::value_ptr(center)
-    );
-
-    glUniform1f(scaleLocation, scale);
-
-    glUniform1f(
-        sizeLocation,
-        sizeMultiplier
+        GL_FALSE,
+        glm::value_ptr(command.model)
     );
 
     glUniform4fv(
-        colorLocation,
+        locations.color,
         1,
-        glm::value_ptr(color)
+        glm::value_ptr(command.color)
     );
 
-    glUniform1f(opacityLocation, opacity);
+    glUniform1f(
+        locations.opacity,
+        command.opacity
+    );
 
-    glUniform1i(
-        pointModeLocation,
-        mesh.primitive == GL_POINTS ? 1 : 0
+    glUniform1f(
+        locations.pointSize,
+        command.pointSize
     );
 
     glUniform1i(
-        lightingLocation,
-        lighting ? 1 : 0
+        locations.pointMode,
+        mesh.primitive == GL_POINTS
+    );
+
+    glUniform1i(
+        locations.lighting,
+        command.lighting
+    );
+
+    glUniform1i(
+        locations.usePhase,
+        command.usePhase
+    );
+
+    glUniform1i(
+        locations.reverseNormal,
+        command.reverseNormal
     );
 
     glBindVertexArray(mesh.vao);
@@ -1051,85 +1260,296 @@ void AtomRenderer::drawMesh(
     }
 }
 
+
 void AtomRenderer::drawSphere(
-    const Geometry& geometry,
-    const SphereReference& sphere,
     const glm::vec3& center,
+    float radius,
     const glm::vec4& color,
     float opacity,
-    float scaleMultiplier
+    bool lighting
 ) const
 {
-    if (!sphere.available)
+    if (radius <= 0.0f)
         return;
 
-    auto it =
-        geometry.sharedMeshes.find(sphere.meshId);
+    DrawCommand command;
 
-    if (it == geometry.sharedMeshes.end())
-        return;
+    command.mesh = &unitSphere;
 
-    drawMesh(
-        it->second,
-        center,
-        sphere.radius * scaleMultiplier,
-        1.0f,
-        color,
-        opacity,
-        true
-    );
+    command.model =
+        translation(center) *
+        uniformScale(radius);
+
+    command.color = color;
+    command.opacity = opacity;
+    command.lighting = lighting;
+
+    draw(command);
 }
+
+
+void AtomRenderer::drawResource(
+    int geometryId,
+    const glm::mat4& transform,
+    const glm::vec4& color,
+    float opacity,
+    float pointSize,
+    bool usePhase
+) const
+{
+    const auto* resource =
+        geometry.find(geometryId);
+
+    if (!resource)
+        return;
+
+    const auto& parameters =
+        resource->parameters;
+
+    switch (resource->primitive)
+    {
+        case AtomicGeometryPrimitive::Triangles:
+        case AtomicGeometryPrimitive::Points:
+        {
+            const auto it =
+                resources.find(geometryId);
+
+            if (it == resources.end())
+                return;
+
+            DrawCommand command;
+
+            command.mesh =
+                &it->second.mesh;
+
+            command.model = transform;
+            command.color = color;
+            command.opacity = opacity;
+            command.pointSize = pointSize;
+
+            command.lighting =
+                resource->primitive ==
+                AtomicGeometryPrimitive::Triangles;
+
+            command.usePhase =
+                usePhase && resource->hasPhase();
+
+            draw(command);
+
+            break;
+        }
+
+        case AtomicGeometryPrimitive::AnalyticSphere:
+        {
+            if (!parameters.radius)
+                return;
+
+            DrawCommand command;
+
+            command.mesh = &unitSphere;
+
+            command.model =
+                transform *
+                uniformScale(
+                    static_cast<float>(
+                        *parameters.radius
+                    )
+                );
+
+            command.color = color;
+            command.opacity = opacity;
+            command.lighting = true;
+
+            draw(command);
+
+            break;
+        }
+
+        case AtomicGeometryPrimitive::AnalyticSpheres:
+        {
+            for (
+                auto it = parameters.surfaces.rbegin();
+                it != parameters.surfaces.rend();
+                ++it
+            )
+            {
+                const auto& surface = *it;
+
+                DrawCommand command;
+
+                command.mesh = &unitSphere;
+
+                command.model =
+                    transform *
+                    uniformScale(
+                        static_cast<float>(
+                            surface.radius
+                        )
+                    );
+
+                command.color = color;
+
+                if (usePhase)
+                {
+                    if (surface.phase > 0)
+                    {
+                        command.color =
+                            glm::vec4(
+                                0.18f,
+                                0.42f,
+                                0.95f,
+                                1.0f
+                            );
+                    }
+                    else if (surface.phase < 0)
+                    {
+                        command.color =
+                            glm::vec4(
+                                0.95f,
+                                0.22f,
+                                0.20f,
+                                1.0f
+                            );
+                    }
+                }
+
+                command.opacity = opacity;
+                command.lighting = true;
+
+                command.reverseNormal =
+                    !surface.outward;
+
+                draw(command);
+            }
+
+            break;
+        }
+
+        case AtomicGeometryPrimitive::GeometryReference:
+        {
+            if (!parameters.geometry_id)
+                return;
+
+            const glm::mat4 referenceTransform =
+                OrbitalGeometry::makeTransform(
+                    glm::vec3(0.0f),
+                    OrbitalGeometry::toMatrix(
+                        parameters.rotation
+                    ),
+                    static_cast<float>(
+                        parameters.scale
+                    )
+                );
+
+            drawResource(
+                *parameters.geometry_id,
+                transform * referenceTransform,
+                color,
+                opacity,
+                pointSize,
+                usePhase
+            );
+
+            break;
+        }
+
+        case AtomicGeometryPrimitive::SphereInstances:
+            break;
+    }
+}
+
 
 void AtomRenderer::renderNucleus(
-    const Geometry& geometry,
+    const SpeciesGeometry& data,
     const glm::vec3& center
 ) const
 {
-    if (!settings.showNucleus)
+    if (
+        !settings.showNucleus ||
+        !data.species ||
+        data.nucleons.empty()
+    )
+    {
+        return;
+    }
+
+    const float radius =
+        static_cast<float>(
+            data.species->nuclear_radius
+        ) *
+        settings.nuclearScale;
+
+    if (radius <= 0.0f)
         return;
 
-    drawSphere(
-        geometry,
-        geometry.nuclearSurface,
-        center,
-        glm::vec4(0.25f, 0.45f, 0.95f, 1.0f),
-        1.0f,
-        settings.nuclearScale
-    );
+    const float count =
+        static_cast<float>(
+            data.nucleons.size()
+        );
 
-    drawMesh(
-        geometry.nucleus,
-        center,
-        settings.nuclearScale,
-        1.0f,
-        glm::vec4(1.0f),
-        1.0f,
-        false
-    );
+    const float particleRadius =
+        count == 1.0f
+        ? radius
+        : radius / std::cbrt(count);
+
+    for (const auto& nucleon : data.nucleons)
+    {
+        drawSphere(
+            center +
+                nucleon.position * radius,
+            particleRadius,
+            nucleon.color,
+            1.0f
+        );
+    }
 }
 
+
 void AtomRenderer::renderElectronicGeometry(
-    const Geometry& geometry,
+    const SpeciesGeometry& data,
     const glm::vec3& center
 ) const
 {
+    if (
+        !data.species ||
+        data.species->electrons == 0
+    )
+    {
+        return;
+    }
+
+    const auto& species =
+        *data.species;
+
+    const glm::mat4 atomTransform =
+        translation(center);
+
     switch (settings.mode)
     {
         case AtomicRenderMode::AtomicSphere:
         {
-            const SphereReference* sphere =
-                selectSphere(
-                    geometry.atomicSpheres,
-                    true
-                );
+            drawSphere(
+                center,
+                selectAtomicRadius(data),
+                ATOMIC_COLOR,
+                settings.surfaceOpacity
+            );
 
-            if (sphere)
+            break;
+        }
+
+        case AtomicRenderMode::Shells:
+        {
+            for (
+                auto it = species.shells.rbegin();
+                it != species.shells.rend();
+                ++it
+            )
             {
                 drawSphere(
-                    geometry,
-                    *sphere,
                     center,
-                    glm::vec4(0.45f, 0.70f, 0.95f, 1.0f),
+                    selectRadius(it->radii),
+                    shellColor(it->n),
                     settings.surfaceOpacity
                 );
             }
@@ -1137,51 +1557,20 @@ void AtomRenderer::renderElectronicGeometry(
             break;
         }
 
-        case AtomicRenderMode::Shells:
-        {
-            for (const auto& shell : geometry.shells)
-            {
-                const SphereReference* sphere =
-                    selectSphere(
-                        shell.spheres,
-                        false
-                    );
-
-                if (sphere)
-                {
-                    drawSphere(
-                        geometry,
-                        *sphere,
-                        center,
-                        getShellColor(shell.n),
-                        settings.surfaceOpacity
-                    );
-                }
-            }
-
-            break;
-        }
-
         case AtomicRenderMode::Subshells:
         {
-            for (const auto& subshell : geometry.subshells)
+            for (
+                auto it = species.subshells.rbegin();
+                it != species.subshells.rend();
+                ++it
+            )
             {
-                const SphereReference* sphere =
-                    selectSphere(
-                        subshell.spheres,
-                        false
-                    );
-
-                if (sphere)
-                {
-                    drawSphere(
-                        geometry,
-                        *sphere,
-                        center,
-                        getSubshellColor(subshell.l),
-                        settings.surfaceOpacity
-                    );
-                }
+                drawSphere(
+                    center,
+                    selectRadius(it->radii),
+                    subshellColor(it->l),
+                    settings.surfaceOpacity
+                );
             }
 
             break;
@@ -1189,26 +1578,31 @@ void AtomRenderer::renderElectronicGeometry(
 
         case AtomicRenderMode::Orbitals:
         {
-            for (const auto& orbital : geometry.orbitals)
+            for (const auto& orbital : data.orbitals)
             {
+                const bool occupied =
+                    orbital.electrons > 0;
+
                 if (
-                    !orbital.occupied &&
+                    !occupied &&
                     !settings.showVacantOrbitals
                 )
+                {
                     continue;
+                }
 
-                float opacity =
-                    orbital.occupied
+                const float opacity =
+                    occupied
                     ? settings.surfaceOpacity
                     : settings.surfaceOpacity * 0.35f;
 
-                drawMesh(
-                    orbital.surface,
-                    center,
-                    1.0f,
-                    1.0f,
+                drawResource(
+                    orbital.surfaceId,
+                    atomTransform *
+                        orbital.transform,
                     glm::vec4(1.0f),
                     opacity,
+                    settings.pointSize,
                     true
                 );
             }
@@ -1218,29 +1612,31 @@ void AtomRenderer::renderElectronicGeometry(
 
         case AtomicRenderMode::ProbabilityCloud:
         {
-            for (const auto& orbital : geometry.orbitals)
+            for (const auto& orbital : data.orbitals)
             {
+                const bool occupied =
+                    orbital.electrons > 0;
+
                 if (
-                    !orbital.occupied &&
+                    !occupied &&
                     !settings.showVacantOrbitals
                 )
+                {
                     continue;
+                }
 
-                float opacity =
-                    orbital.occupied
-                    ? 1.0f - std::pow(
-                        1.0f - settings.cloudOpacity,
-                        static_cast<float>(orbital.electrons)
-                    )
-                    : settings.cloudOpacity * 0.20f;
+                const float opacity =
+                    occupied
+                    ? settings.cloudOpacity
+                    : settings.cloudOpacity * 0.30f;
 
-                drawMesh(
-                    orbital.cloud,
-                    center,
-                    1.0f,
-                    settings.pointSize,
-                    glm::vec4(1.0f),
+                drawResource(
+                    orbital.cloudId,
+                    atomTransform *
+                        orbital.transform,
+                    CLOUD_COLOR,
                     opacity,
+                    settings.pointSize,
                     false
                 );
             }
@@ -1250,14 +1646,16 @@ void AtomRenderer::renderElectronicGeometry(
 
         case AtomicRenderMode::TotalDensity:
         {
-            drawMesh(
-                geometry.totalDensity,
-                center,
-                1.0f,
-                1.0f,
-                glm::vec4(0.70f, 0.45f, 0.95f, 1.0f),
+            if (!species.density_geometry_id)
+                return;
+
+            drawResource(
+                *species.density_geometry_id,
+                atomTransform,
+                DENSITY_COLOR,
                 settings.surfaceOpacity,
-                true
+                settings.pointSize,
+                false
             );
 
             break;
@@ -1265,124 +1663,94 @@ void AtomRenderer::renderElectronicGeometry(
     }
 }
 
-void AtomRenderer::renderElectronMarkers(
-    const Geometry& geometry,
+
+void AtomRenderer::renderMarkers(
+    const SpeciesGeometry& data,
     const glm::vec3& center
 ) const
 {
-    if (!settings.showElectronMarkers)
+    if (!markerMode(settings.mode))
         return;
 
-    auto drawMarkers =
-        [&](const Mesh& markers)
-        {
-            drawMesh(
-                markers,
-                center,
-                1.0f,
-                1.0f,
-                glm::vec4(1.0f),
-                1.0f,
-                false
-            );
-        };
-
-    switch (settings.mode)
+    if (settings.showElectronMarkers)
     {
-        case AtomicRenderMode::Shells:
-        {
-            for (const auto& shell : geometry.shells)
-                drawMarkers(shell.markers);
+        DrawCommand command;
 
-            break;
-        }
+        command.mesh =
+            &data.electronMarkers;
 
-        case AtomicRenderMode::Subshells:
-        {
-            for (const auto& subshell : geometry.subshells)
-                drawMarkers(subshell.markers);
+        command.model =
+            translation(center);
 
-            break;
-        }
+        command.color =
+            ELECTRON_COLOR;
 
-        case AtomicRenderMode::Orbitals:
-        case AtomicRenderMode::ProbabilityCloud:
-        {
-            for (const auto& orbital : geometry.orbitals)
-            {
-                if (orbital.occupied)
-                    drawMarkers(orbital.markers);
-            }
+        command.pointSize =
+            ELECTRON_MARKER_SIZE;
 
-            break;
-        }
+        draw(command);
+    }
 
-        case AtomicRenderMode::AtomicSphere:
-        case AtomicRenderMode::TotalDensity:
-            break;
+    if (settings.showElectronVacancies)
+    {
+        DrawCommand command;
+
+        command.mesh =
+            &data.vacancyMarkers;
+
+        command.model =
+            translation(center);
+
+        command.color =
+            VACANCY_COLOR;
+
+        command.pointSize =
+            VACANCY_MARKER_SIZE;
+
+        draw(command);
     }
 }
 
+
 void AtomRenderer::renderSelection(
-    const AtomicScene& scene,
-    const glm::mat4& viewProjection,
-    int viewportHeight
+    const AtomicScene& scene
 ) const
 {
     if (!settings.showSelection)
         return;
 
-    const AtomicInstance* selected =
+    const auto* selected =
         scene.getSelectedAtom();
 
     if (!selected)
         return;
 
-    glm::vec3 center(selected->position);
+    constexpr float SELECTION_RADIUS = 0.1f;
 
-    glm::vec4 clip =
-        viewProjection * glm::vec4(center, 1.0f);
+    GLint previousPolygonMode[2];
 
-    if (clip.w <= 0.0f)
-        return;
-
-    float projectionScale = glm::length(
-        glm::vec3(
-            viewProjection[0][1],
-            viewProjection[1][1],
-            viewProjection[2][1]
-        )
+    glGetIntegerv(
+        GL_POLYGON_MODE,
+        previousPolygonMode
     );
 
-    float radiusPixels =
-        viewportHeight * 0.5f *
-        projectionScale *
-        getRadius(selected->species_id) /
-        clip.w;
-
-    float diameter = std::clamp(
-        radiusPixels * 2.0f + 12.0f,
-        18.0f,
-        60.0f
+    glPolygonMode(
+        GL_FRONT_AND_BACK,
+        GL_LINE
     );
 
-    glDisable(GL_DEPTH_TEST);
-
-    glDepthMask(GL_FALSE);
-
-    drawMesh(
-        selectionMarker,
-        center,
-        1.0f,
-        diameter,
-        glm::vec4(1.0f),
-        1.0f,
+    drawSphere(
+        selected->position,
+        SELECTION_RADIUS,
+        SELECTION_COLOR,
+        0.65f,
         false
     );
 
-    glDepthMask(GL_TRUE);
-
-    glEnable(GL_DEPTH_TEST);
+    glPolygonMode(
+        GL_FRONT_AND_BACK,
+        previousPolygonMode[0]
+    );
 }
 
 void AtomRenderer::render(
@@ -1395,23 +1763,12 @@ void AtomRenderer::render(
     if (
         !program ||
         viewportWidth <= 0 ||
-        viewportHeight <= 0
+        viewportHeight <= 0 ||
+        speciesData.empty()
     )
+    {
         return;
-
-    GLboolean previousDepthTest =
-        glIsEnabled(GL_DEPTH_TEST);
-
-    GLboolean previousBlend =
-        glIsEnabled(GL_BLEND);
-
-    GLboolean previousCull =
-        glIsEnabled(GL_CULL_FACE);
-
-    GLboolean previousPointSize =
-        glIsEnabled(GL_PROGRAM_POINT_SIZE);
-
-    GLboolean previousDepthMask;
+    }
 
     GLint previousProgram = 0;
     GLint previousVAO = 0;
@@ -1421,10 +1778,19 @@ void AtomRenderer::render(
     GLint previousBlendSourceAlpha = 0;
     GLint previousBlendDestinationAlpha = 0;
 
-    glGetBooleanv(
-        GL_DEPTH_WRITEMASK,
-        &previousDepthMask
-    );
+    GLboolean previousDepthMask = GL_TRUE;
+
+    const GLboolean previousDepthTest =
+        glIsEnabled(GL_DEPTH_TEST);
+
+    const GLboolean previousBlend =
+        glIsEnabled(GL_BLEND);
+
+    const GLboolean previousCull =
+        glIsEnabled(GL_CULL_FACE);
+
+    const GLboolean previousPointSize =
+        glIsEnabled(GL_PROGRAM_POINT_SIZE);
 
     glGetIntegerv(
         GL_CURRENT_PROGRAM,
@@ -1434,6 +1800,11 @@ void AtomRenderer::render(
     glGetIntegerv(
         GL_VERTEX_ARRAY_BINDING,
         &previousVAO
+    );
+
+    glGetBooleanv(
+        GL_DEPTH_WRITEMASK,
+        &previousDepthMask
     );
 
     glGetIntegerv(
@@ -1459,40 +1830,16 @@ void AtomRenderer::render(
     glUseProgram(program);
 
     glUniformMatrix4fv(
-        matrixLocation,
+        locations.viewProjection,
         1,
         GL_FALSE,
         glm::value_ptr(viewProjection)
     );
 
-    glEnable(GL_PROGRAM_POINT_SIZE);
     glEnable(GL_DEPTH_TEST);
+    glEnable(GL_PROGRAM_POINT_SIZE);
 
     glDisable(GL_CULL_FACE);
-    glDisable(GL_BLEND);
-
-    glDepthMask(GL_TRUE);
-
-    for (const auto& instance : scene.getInstances())
-    {
-        auto it =
-            geometries.find(instance.species_id);
-
-        if (it == geometries.end())
-            continue;
-
-        glm::vec3 center(instance.position);
-
-        renderNucleus(
-            it->second,
-            center
-        );
-
-        renderElectronMarkers(
-            it->second,
-            center
-        );
-    }
 
     glEnable(GL_BLEND);
 
@@ -1501,65 +1848,91 @@ void AtomRenderer::render(
         GL_ONE_MINUS_SRC_ALPHA
     );
 
-    glDepthMask(GL_FALSE);
+    glDepthMask(GL_TRUE);
 
-    std::vector<const AtomicInstance*> ordered;
+    const auto& instances =
+        scene.getInstances();
 
-    ordered.reserve(
-        scene.getInstanceCount()
-    );
-
-    for (const auto& instance : scene.getInstances())
-        ordered.push_back(&instance);
-
-    std::stable_sort(
-        ordered.begin(),
-        ordered.end(),
-        [&](const AtomicInstance* a, const AtomicInstance* b)
-        {
-            glm::vec4 clipA =
-                viewProjection *
-                glm::vec4(glm::vec3(a->position), 1.0f);
-
-            glm::vec4 clipB =
-                viewProjection *
-                glm::vec4(glm::vec3(b->position), 1.0f);
-
-            return clipA.w > clipB.w;
-        }
-    );
-
-    for (const AtomicInstance* instance : ordered)
+    for (const auto& atom : instances)
     {
-        auto it =
-            geometries.find(instance->species_id);
+        const auto it =
+            speciesData.find(atom.species_id);
 
-        if (it == geometries.end())
+        if (it == speciesData.end())
             continue;
 
-        renderElectronicGeometry(
+        renderNucleus(
             it->second,
-            glm::vec3(instance->position)
+            atom.position
+        );
+
+        renderMarkers(
+            it->second,
+            atom.position
         );
     }
 
-    glDisable(GL_BLEND);
+    struct VisibleAtom
+    {
+        const SpeciesGeometry* data = nullptr;
 
-    glDepthMask(GL_TRUE);
+        glm::vec3 position{0.0f};
 
-    renderSelection(
-        scene,
-        viewProjection,
-        viewportHeight
+        float depth = 0.0f;
+    };
+
+    std::vector<VisibleAtom> visible;
+
+    visible.reserve(instances.size());
+
+    for (const auto& atom : instances)
+    {
+        const auto it =
+            speciesData.find(atom.species_id);
+
+        if (it == speciesData.end())
+            continue;
+
+        const glm::vec4 projected =
+            viewProjection *
+            glm::vec4(
+                atom.position,
+                1.0f
+            );
+
+        const float depth =
+            std::abs(projected.w) > 1e-8f
+            ? projected.z / projected.w
+            : projected.z;
+
+        visible.push_back({
+            &it->second,
+            atom.position,
+            depth
+        });
+    }
+
+    std::sort(
+        visible.begin(),
+        visible.end(),
+        [](const VisibleAtom& a,
+           const VisibleAtom& b)
+        {
+            return a.depth > b.depth;
+        }
     );
 
-    glBindVertexArray(
-        static_cast<unsigned int>(previousVAO)
-    );
+    glDepthMask(GL_FALSE);
 
-    glUseProgram(
-        static_cast<unsigned int>(previousProgram)
-    );
+    for (const auto& atom : visible)
+    {
+        renderElectronicGeometry(
+            *atom.data,
+            atom.position
+        );
+    }
+
+    renderSelection(scene);
 
     glDepthMask(previousDepthMask);
 
@@ -1570,28 +1943,345 @@ void AtomRenderer::render(
         previousBlendDestinationAlpha
     );
 
-    if (previousDepthTest)
-        glEnable(GL_DEPTH_TEST);
-    else
+    if (!previousDepthTest)
         glDisable(GL_DEPTH_TEST);
 
-    if (previousBlend)
-        glEnable(GL_BLEND);
-    else
+    if (!previousBlend)
         glDisable(GL_BLEND);
 
     if (previousCull)
         glEnable(GL_CULL_FACE);
-    else
-        glDisable(GL_CULL_FACE);
 
-    if (previousPointSize)
-        glEnable(GL_PROGRAM_POINT_SIZE);
-    else
+    if (!previousPointSize)
         glDisable(GL_PROGRAM_POINT_SIZE);
+
+    glBindVertexArray(
+        static_cast<unsigned int>(
+            previousVAO
+        )
+    );
+
+    glUseProgram(
+        static_cast<unsigned int>(
+            previousProgram
+        )
+    );
 }
 
-void AtomRenderer::destroyMesh(Mesh& mesh)
+
+float AtomRenderer::selectRadius(
+    const AtomicRadii& radii
+) const noexcept
+{
+    switch (settings.radiusMode)
+    {
+        case AtomicRadiusMode::Mean:
+            return static_cast<float>(
+                radii.mean
+            );
+
+        case AtomicRadiusMode::Probability90:
+            return static_cast<float>(
+                radii.r90
+            );
+
+        case AtomicRadiusMode::Probability95:
+            return static_cast<float>(
+                radii.r95
+            );
+
+        case AtomicRadiusMode::Probability99:
+            return static_cast<float>(
+                radii.r99
+            );
+
+        case AtomicRadiusMode::Covalent:
+        case AtomicRadiusMode::VanDerWaals:
+            return static_cast<float>(
+                radii.r95
+            );
+    }
+
+    return static_cast<float>(
+        radii.r95
+    );
+}
+
+
+float AtomRenderer::selectAtomicRadius(
+    const SpeciesGeometry& data
+) const noexcept
+{
+    if (!data.species)
+        return 0.0f;
+
+    const auto& species =
+        *data.species;
+
+    switch (settings.radiusMode)
+    {
+        case AtomicRadiusMode::Covalent:
+            return optionalRadius(
+                species.covalent_radius,
+                data.displayRadius
+            );
+
+        case AtomicRadiusMode::VanDerWaals:
+            return optionalRadius(
+                species.vdw_radius,
+                data.displayRadius
+            );
+
+        case AtomicRadiusMode::Probability95:
+            return data.displayRadius;
+
+        case AtomicRadiusMode::Mean:
+        case AtomicRadiusMode::Probability90:
+        case AtomicRadiusMode::Probability99:
+            return data.displayRadius;
+    }
+
+    return data.displayRadius;
+}
+
+
+float AtomRenderer::getRadius(
+    int speciesId
+) const
+{
+    const auto it =
+        speciesData.find(speciesId);
+
+    if (it == speciesData.end())
+        return 0.0f;
+
+    const auto& data =
+        it->second;
+
+    if (!data.species)
+        return 0.0f;
+
+    if (data.species->electrons == 0)
+    {
+        return static_cast<float>(
+            data.species->nuclear_radius
+        ) *
+        settings.nuclearScale;
+    }
+
+    if (
+        settings.mode ==
+        AtomicRenderMode::AtomicSphere
+    )
+    {
+        return selectAtomicRadius(data);
+    }
+
+    if (
+        settings.mode ==
+        AtomicRenderMode::Shells
+    )
+    {
+        float radius = 0.0f;
+
+        for (const auto& shell : data.species->shells)
+        {
+            radius = std::max(
+                radius,
+                selectRadius(shell.radii)
+            );
+        }
+
+        return radius;
+    }
+
+    if (
+        settings.mode ==
+        AtomicRenderMode::Subshells
+    )
+    {
+        float radius = 0.0f;
+
+        for (
+            const auto& subshell :
+            data.species->subshells
+        )
+        {
+            radius = std::max(
+                radius,
+                selectRadius(subshell.radii)
+            );
+        }
+
+        return radius;
+    }
+
+    return data.displayRadius;
+}
+
+
+glm::vec4 AtomRenderer::shellColor(int n)
+{
+    static const std::array<glm::vec4, 7> colors =
+    {{
+        {0.25f, 0.55f, 0.95f, 1.0f},
+        {0.20f, 0.80f, 0.65f, 1.0f},
+        {0.95f, 0.75f, 0.20f, 1.0f},
+        {0.90f, 0.40f, 0.30f, 1.0f},
+        {0.65f, 0.35f, 0.90f, 1.0f},
+        {0.35f, 0.80f, 0.90f, 1.0f},
+        {0.85f, 0.50f, 0.75f, 1.0f}
+    }};
+
+    const int index =
+        std::max(n - 1, 0) %
+        static_cast<int>(colors.size());
+
+    return colors[
+        static_cast<std::size_t>(index)
+    ];
+}
+
+
+glm::vec4 AtomRenderer::subshellColor(int l)
+{
+    static const std::array<glm::vec4, 4> colors =
+    {{
+        {0.25f, 0.55f, 0.95f, 1.0f},
+        {0.25f, 0.85f, 0.55f, 1.0f},
+        {0.95f, 0.60f, 0.20f, 1.0f},
+        {0.70f, 0.35f, 0.90f, 1.0f}
+    }};
+
+    const int index =
+        std::max(l, 0) %
+        static_cast<int>(colors.size());
+
+    return colors[
+        static_cast<std::size_t>(index)
+    ];
+}
+
+
+bool AtomRenderer::supportsRenderMode(
+    AtomicRenderMode mode
+) const noexcept
+{
+    switch (mode)
+    {
+        case AtomicRenderMode::AtomicSphere:
+        case AtomicRenderMode::Shells:
+        case AtomicRenderMode::Subshells:
+        case AtomicRenderMode::Orbitals:
+        case AtomicRenderMode::ProbabilityCloud:
+        case AtomicRenderMode::TotalDensity:
+            return true;
+    }
+
+    return false;
+}
+
+
+void AtomRenderer::setRenderMode(
+    AtomicRenderMode mode
+)
+{
+    if (supportsRenderMode(mode))
+        settings.mode = mode;
+}
+
+
+AtomicRenderMode AtomRenderer::getRenderMode() const
+{
+    return settings.mode;
+}
+
+
+void AtomRenderer::setRadiusMode(
+    AtomicRadiusMode mode
+)
+{
+    const int value =
+        static_cast<int>(mode);
+
+    if (value >= 0 && value <= 5)
+        settings.radiusMode = mode;
+}
+
+
+AtomicRadiusMode AtomRenderer::getRadiusMode() const
+{
+    return settings.radiusMode;
+}
+
+
+void AtomRenderer::setSettings(
+    const AtomicRenderSettings& value
+)
+{
+    const AtomicRenderMode previousMode =
+        settings.mode;
+
+    const AtomicRadiusMode previousRadius =
+        settings.radiusMode;
+
+    settings = value;
+
+    if (!supportsRenderMode(settings.mode))
+        settings.mode = previousMode;
+
+    const int radiusMode =
+        static_cast<int>(
+            settings.radiusMode
+        );
+
+    if (radiusMode < 0 || radiusMode > 5)
+        settings.radiusMode = previousRadius;
+
+    settings.nuclearScale =
+        std::isfinite(settings.nuclearScale)
+        ? std::max(settings.nuclearScale, 0.0f)
+        : 1.0f;
+
+    settings.surfaceOpacity =
+        std::isfinite(settings.surfaceOpacity)
+        ? std::clamp(
+            settings.surfaceOpacity,
+            0.0f,
+            1.0f
+        )
+        : 0.30f;
+
+    settings.cloudOpacity =
+        std::isfinite(settings.cloudOpacity)
+        ? std::clamp(
+            settings.cloudOpacity,
+            0.0f,
+            1.0f
+        )
+        : 0.13f;
+
+    settings.pointSize =
+        std::isfinite(settings.pointSize)
+        ? std::clamp(
+            settings.pointSize,
+            1.0f,
+            32.0f
+        )
+        : 2.0f;
+}
+
+
+const AtomicRenderSettings&
+AtomRenderer::getSettings() const
+{
+    return settings;
+}
+
+
+void AtomRenderer::destroyMesh(
+    Mesh& mesh
+) noexcept
 {
     if (mesh.ebo)
         glDeleteBuffers(1, &mesh.ebo);
@@ -1602,51 +2292,44 @@ void AtomRenderer::destroyMesh(Mesh& mesh)
     if (mesh.vao)
         glDeleteVertexArrays(1, &mesh.vao);
 
-    mesh = {};
+    mesh = Mesh{};
 }
 
-void AtomRenderer::destroyGeometry(
-    Geometry& geometry
-)
+
+void AtomRenderer::cleanup() noexcept
 {
-    for (auto& entry : geometry.sharedMeshes)
-        destroyMesh(entry.second);
-
-    geometry.sharedMeshes.clear();
-
-    destroyMesh(geometry.nucleus);
-
-    for (auto& shell : geometry.shells)
-        destroyMesh(shell.markers);
-
-    for (auto& subshell : geometry.subshells)
-        destroyMesh(subshell.markers);
-
-    for (auto& orbital : geometry.orbitals)
+    for (auto& entry : resources)
     {
-        destroyMesh(orbital.surface);
-        destroyMesh(orbital.cloud);
-        destroyMesh(orbital.markers);
+        destroyMesh(
+            entry.second.mesh
+        );
     }
 
-    destroyMesh(geometry.totalDensity);
+    resources.clear();
 
-    geometry.shells.clear();
-    geometry.subshells.clear();
-    geometry.orbitals.clear();
-}
+    for (auto& entry : speciesData)
+    {
+        destroyMesh(
+            entry.second.electronMarkers
+        );
 
-void AtomRenderer::cleanup()
-{
-    for (auto& entry : geometries)
-        destroyGeometry(entry.second);
+        destroyMesh(
+            entry.second.vacancyMarkers
+        );
+    }
 
-    geometries.clear();
+    speciesData.clear();
 
-    destroyMesh(selectionMarker);
+    destroyMesh(unitSphere);
 
     if (program)
+    {
         glDeleteProgram(program);
 
-    program = 0;
+        program = 0;
+    }
+
+    locations = ShaderLocations{};
+
+    geometry.clear();
 }

@@ -6,10 +6,11 @@
 #include "ToolState.h"
 
 #include <glm/glm.hpp>
+
 #include <array>
-#include <string>
-#include <cstdint>
 #include <cstddef>
+#include <cstdint>
+#include <string>
 
 class AtomSettings
 {
@@ -63,22 +64,18 @@ private:
     const AtomicCatalog& catalog;
 
     std::size_t selectedIndex = 0;
-
     std::uint64_t editingId = 0;
 
-    std::string speciesValue = "1";
+    std::string speciesValue;
 
-    std::array<std::string, 3> coordinates
-    {
+    std::array<std::string, 3> coordinates{
         "0.0", "0.0", "0.0"
     };
 
     int activeField = -1;
-
     bool replaceOnInput = false;
 
     std::string status;
-
     bool statusError = false;
 
     Rect getPreviousRect(const Rect& bounds) const;
@@ -92,6 +89,10 @@ private:
     std::string* getActiveValue();
 
     void synchronizeSpecies();
-
     void changeSpecies(int direction);
+
+    static bool isVisible(
+        const Rect& bounds,
+        const Rect& control
+    ) noexcept;
 };

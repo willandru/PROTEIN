@@ -1,300 +1,268 @@
 #include "OrbitalGeometry.h"
 
 #include <stdexcept>
-#include <utility>
-#include <limits>
-#include <algorithm>
 
-namespace
+
+glm::mat4 Orbital::modelMatrix(
+    const glm::vec3& center
+) const noexcept
 {
-    using Json = nlohmann::json;
-}
-
-glm::vec3 OrbitalGeometry::readCoordinate(
-    const Json& coordinate
-)
-{
-    if (!coordinate.is_array() || coordinate.size() != 3)
-        throw std::runtime_error("Invalid coordinate");
-
-    return glm::vec3(
-        coordinate.at(0).get<float>(),
-        coordinate.at(1).get<float>(),
-        coordinate.at(2).get<float>()
+    return OrbitalGeometry::makeTransform(
+        center,
+        orientation,
+        scale
     );
 }
 
-std::vector<glm::vec3>
-OrbitalGeometry::readCoordinates(
-    const Json& coordinates
-)
+
+glm::vec3 Orbital::markerPosition(
+    std::size_t slot
+) const
 {
-    if (!coordinates.is_array())
-        throw std::runtime_error("Invalid coordinate array");
-
-    std::vector<glm::vec3> result;
-
-    result.reserve(coordinates.size());
-
-    for (const auto& coordinate : coordinates)
+    if (!markers || slot >= markers->vertices.size())
     {
-        result.push_back(
-            readCoordinate(coordinate)
+        throw std::out_of_range(
+            "Invalid orbital marker slot"
         );
+    }
+
+    return orientation *
+        OrbitalGeometry::toVector(
+            markers->vertices[slot]
+        ) * scale;
+}
+
+
+bool OrbitalGeometry::initialize(
+    const AtomicCatalog& source
+) noexcept
+{
+    clear();
+
+    if (source.isEmpty())
+        return false;
+
+    for (const auto& resource :
+         source.getGeometryResources())
+    {
+        if (
+            resource.type ==
+                AtomicGeometryType::Sphere &&
+            resource.primitive ==
+                AtomicGeometryPrimitive::AnalyticSphere
+        )
+        {
+            unitSphere = &resource;
+            break;
+        }
+    }
+
+    if (!unitSphere)
+        return false;
+
+    catalog = &source;
+
+    for (const auto& species : source.getSpecies())
+    {
+        if (!supports(species))
+        {
+            clear();
+            return false;
+        }
+    }
+
+    return true;
+}
+
+
+void OrbitalGeometry::clear() noexcept
+{
+    catalog = nullptr;
+    unitSphere = nullptr;
+}
+
+
+bool OrbitalGeometry::isEmpty() const noexcept
+{
+    return catalog == nullptr;
+}
+
+
+std::size_t OrbitalGeometry::getResourceCount()
+    const noexcept
+{
+    return catalog
+        ? catalog->getGeometryCount()
+        : 0;
+}
+
+
+const AtomicGeometryResource* OrbitalGeometry::find(
+    int geometryId
+) const noexcept
+{
+    return catalog
+        ? catalog->findGeometryById(geometryId)
+        : nullptr;
+}
+
+
+const AtomicGeometryResource*
+OrbitalGeometry::getUnitSphere() const noexcept
+{
+    return unitSphere;
+}
+
+
+bool OrbitalGeometry::supports(
+    const AtomicSpecies& species
+) const noexcept
+{
+    if (!catalog)
+        return false;
+
+    const auto* nucleus =
+        find(species.nuclear_geometry_id);
+
+    if (!nucleus ||
+        nucleus->type != AtomicGeometryType::NuclearMarkers)
+    {
+        return false;
+    }
+
+    if (species.density_geometry_id)
+    {
+        const auto* density =
+            find(*species.density_geometry_id);
+
+        if (!density ||
+            density->type != AtomicGeometryType::TotalDensity)
+        {
+            return false;
+        }
+    }
+
+    for (const auto& orbital : species.orbitals)
+    {
+        const auto* surface = find(orbital.surface_id);
+        const auto* cloud = find(orbital.cloud_id);
+        const auto* markers = find(orbital.markers_id);
+
+        if (!surface || !cloud || !markers)
+            return false;
+
+        if (
+            surface->type !=
+                AtomicGeometryType::OrbitalSurface ||
+            cloud->type !=
+                AtomicGeometryType::OrbitalCloud ||
+            markers->type !=
+                AtomicGeometryType::OrbitalMarkers
+        )
+        {
+            return false;
+        }
+
+        if (markers->vertices.size() != 2)
+            return false;
+    }
+
+    return true;
+}
+
+
+std::vector<Orbital> OrbitalGeometry::generate(
+    const AtomicSpecies& species
+) const
+{
+    if (!supports(species))
+    {
+        throw std::runtime_error(
+            "Missing geometry for species: " +
+            species.symbol
+        );
+    }
+
+    std::vector<Orbital> result;
+
+    result.reserve(species.orbitals.size());
+
+    for (const auto& source : species.orbitals)
+    {
+        Orbital orbital;
+
+        orbital.n = source.n;
+        orbital.l = source.l;
+        orbital.index = source.index;
+        orbital.electrons = source.electrons;
+
+        orbital.scale =
+            static_cast<float>(source.scale);
+
+        orbital.orientation =
+            toMatrix(source.rotation);
+
+        orbital.data = &source;
+
+        orbital.surface = find(source.surface_id);
+        orbital.cloud = find(source.cloud_id);
+        orbital.markers = find(source.markers_id);
+
+        result.push_back(orbital);
     }
 
     return result;
 }
 
-GeometryMesh OrbitalGeometry::readMesh(
-    const Json& geometry
-)
+
+glm::mat3 OrbitalGeometry::toMatrix(
+    const AtomicRotation& rotation
+) noexcept
 {
-    GeometryMesh mesh;
+    glm::mat3 result(1.0f);
 
-    if (geometry.is_null())
-        return mesh;
-
-    mesh.vertices = readCoordinates(
-        geometry.at("vertices")
-    );
-
-    mesh.normals = readCoordinates(
-        geometry.at("normals")
-    );
-
-    const auto& triangles = geometry.at("indices");
-
-    mesh.indices.reserve(triangles.size() * 3);
-
-    for (const auto& triangle : triangles)
+    for (int row = 0; row < 3; ++row)
     {
-        if (!triangle.is_array() || triangle.size() != 3)
-            throw std::runtime_error("Invalid triangle");
-
-        for (const auto& index : triangle)
+        for (int column = 0; column < 3; ++column)
         {
-            auto value = index.get<long long>();
-
-            if (
-                value < 0 ||
-                static_cast<unsigned long long>(value) >
-                    std::numeric_limits<std::uint32_t>::max() ||
-                static_cast<std::size_t>(value) >=
-                    mesh.vertices.size()
-            )
-            {
-                throw std::runtime_error("Invalid mesh index");
-            }
-
-            mesh.indices.push_back(
-                static_cast<std::uint32_t>(value)
-            );
+            result[column][row] =
+                rotation[row][column];
         }
     }
 
-    if (geometry.contains("phase"))
-    {
-        mesh.phase =
-            geometry.at("phase").get<std::vector<int>>();
-    }
-
-    return mesh;
+    return result;
 }
 
-float OrbitalGeometry::readEffectiveCharge(
-    const AtomicSpecies& species,
-    int n,
-    int l
-)
-{
-    for (const auto& subshell : species.subshell_geometry)
-    {
-        if (
-            subshell.at("n").get<int>() == n &&
-            subshell.at("l").get<int>() == l
-        )
-        {
-            return subshell.at(
-                "effective_charge"
-            ).get<float>();
-        }
-    }
 
-    throw std::runtime_error(
-        "Orbital parent subshell not found"
+glm::vec3 OrbitalGeometry::toVector(
+    const AtomicVector& vector
+) noexcept
+{
+    return glm::vec3(
+        vector[0],
+        vector[1],
+        vector[2]
     );
 }
 
-std::vector<Orbital> OrbitalGeometry::generate(
-    const AtomicSpecies& species
-)
+
+glm::mat4 OrbitalGeometry::makeTransform(
+    const glm::vec3& center,
+    const glm::mat3& rotation,
+    float scale
+) noexcept
 {
-    std::vector<Orbital> result;
+    glm::mat4 result(1.0f);
 
-    result.reserve(
-        species.orbital_geometry.size()
-    );
-
-    for (const auto& data : species.orbital_geometry)
+    for (int column = 0; column < 3; ++column)
     {
-        Orbital orbital;
-
-        orbital.n = data.at("n").get<int>();
-        orbital.l = data.at("l").get<int>();
-
-        orbital.index =
-            data.at("orbital_index").get<int>();
-
-        orbital.electrons =
-            data.at("electrons").get<int>();
-
-        orbital.spinUp =
-            data.at("spin_up").get<int>();
-
-        orbital.spinDown =
-            data.at("spin_down").get<int>();
-
-        orbital.occupied =
-            data.at("occupied").get<bool>();
-
-        orbital.name =
-            data.at("name").get<std::string>();
-
-        orbital.effectiveCharge = readEffectiveCharge(
-            species,
-            orbital.n,
-            orbital.l
+        result[column] = glm::vec4(
+            rotation[column] * scale,
+            0.0f
         );
-
-        orbital.meanRadius =
-            data.at("mean_radius").get<float>();
-
-        orbital.radius90 =
-            data.at("radius_90").get<float>();
-
-        orbital.radius95 =
-            data.at("radius_95").get<float>();
-
-        orbital.radius99 =
-            data.at("radius_99").get<float>();
-
-        orbital.radius = orbital.radius95;
-
-        orbital.cloud = readCoordinates(
-            data.at("probability_points")
-        );
-
-        const auto& markers = data.at("electron_markers");
-
-        orbital.electronPositions.reserve(
-            markers.size()
-        );
-
-        for (const auto& marker : markers)
-        {
-            orbital.electronPositions.push_back(
-                readCoordinate(marker.at("position"))
-            );
-        }
-
-        int vacancies = std::clamp(
-            2 - orbital.electrons,
-            0,
-            2
-        );
-
-        orbital.vacancyPositions.reserve(vacancies);
-
-        for (int i = 0; i < vacancies; ++i)
-        {
-            if (orbital.cloud.empty())
-                break;
-
-            std::size_t selectedIndex = 0;
-
-            float bestDistance = -1.0f;
-
-            for (
-                std::size_t j = 0;
-                j < orbital.cloud.size();
-                ++j
-            )
-            {
-                const glm::vec3& candidate =
-                    orbital.cloud[j];
-
-                float distance =
-                    std::numeric_limits<float>::max();
-
-                for (
-                    const auto& position :
-                    orbital.electronPositions
-                )
-                {
-                    glm::vec3 delta = candidate - position;
-
-                    distance = std::min(
-                        distance,
-                        glm::dot(delta, delta)
-                    );
-                }
-
-                for (
-                    const auto& position :
-                    orbital.vacancyPositions
-                )
-                {
-                    glm::vec3 delta = candidate - position;
-
-                    distance = std::min(
-                        distance,
-                        glm::dot(delta, delta)
-                    );
-                }
-
-                if (
-                    orbital.electronPositions.empty() &&
-                    orbital.vacancyPositions.empty()
-                )
-                {
-                    float radialError =
-                        glm::length(candidate) -
-                        orbital.meanRadius;
-
-                    distance =
-                        1.0f / (
-                            1.0f + radialError * radialError
-                        );
-                }
-
-                if (distance > bestDistance)
-                {
-                    bestDistance = distance;
-                    selectedIndex = j;
-                }
-            }
-
-            orbital.vacancyPositions.push_back(
-                orbital.cloud[selectedIndex]
-            );
-        }
-
-        const auto& surface = data.at("surface");
-
-        orbital.surface = readMesh(surface);
-
-        orbital.densityThreshold =
-            surface.at("density_threshold").get<double>();
-
-        orbital.targetProbability =
-            surface.at("target_probability").get<double>();
-
-        orbital.integrationError =
-            surface.at("relative_integral_error").get<double>();
-
-        result.push_back(std::move(orbital));
     }
+
+    result[3] = glm::vec4(center, 1.0f);
 
     return result;
 }

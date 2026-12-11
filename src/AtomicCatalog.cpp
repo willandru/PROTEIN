@@ -1,50 +1,88 @@
 #include "AtomicCatalog.h"
 
+#include <nlohmann/json.hpp>
+
+#include <algorithm>
+#include <array>
+#include <charconv>
+#include <cmath>
+#include <filesystem>
 #include <fstream>
 #include <iostream>
-#include <unordered_set>
-#include <stdexcept>
-#include <cmath>
-#include <utility>
-#include <algorithm>
-#include <optional>
-#include <iomanip>
 #include <limits>
+#include <locale>
+#include <map>
 #include <set>
+#include <sstream>
+#include <stdexcept>
+#include <string_view>
 #include <tuple>
+#include <unordered_set>
+#include <utility>
+
 
 namespace
 {
     using Json = nlohmann::json;
 
-    constexpr double VOLUME_TOLERANCE = 0.01;
-
-    void require(bool condition, const char* message)
+    void require(
+        bool condition,
+        const std::string& message
+    )
     {
         if (!condition)
             throw std::runtime_error(message);
     }
 
-    int parseInteger(const std::string& value)
+    int parseInteger(std::string_view value)
     {
-        std::size_t count = 0;
+        require(
+            !value.empty(),
+            "Empty integer"
+        );
 
-        int result = std::stoi(value, &count);
+        int result = 0;
 
-        require(count == value.size(), "Invalid integer");
+        const char* begin = value.data();
+        const char* end = begin + value.size();
+
+        const auto parsed = std::from_chars(
+            begin,
+            end,
+            result
+        );
+
+        require(
+            parsed.ec == std::errc{} &&
+            parsed.ptr == end,
+            "Invalid integer"
+        );
 
         return result;
     }
 
     double parseDouble(const std::string& value)
     {
-        std::size_t count = 0;
+        require(
+            !value.empty(),
+            "Empty numeric value"
+        );
 
-        double result = std::stod(value, &count);
+        std::istringstream stream(value);
+
+        stream.imbue(
+            std::locale::classic()
+        );
+
+        double result = 0.0;
+
+        stream >> std::noskipws >> result;
 
         require(
-            count == value.size() && std::isfinite(result),
-            "Invalid number"
+            !stream.fail() &&
+            stream.eof() &&
+            std::isfinite(result),
+            "Invalid numeric value"
         );
 
         return result;
@@ -54,807 +92,935 @@ namespace
         const std::string& value
     )
     {
-        if (value.empty() || value == "null")
+        if (value.empty())
             return std::nullopt;
 
         return parseDouble(value);
     }
 
-    bool parseBoolean(const std::string& value)
+    std::optional<int> parseOptionalInteger(
+        const std::string& value
+    )
     {
-        if (value == "True" || value == "true" || value == "1")
-            return true;
+        if (value.empty())
+            return std::nullopt;
 
-        if (value == "False" || value == "false" || value == "0")
-            return false;
-
-        throw std::runtime_error("Invalid boolean");
+        return parseInteger(value);
     }
 
-    bool positiveOptional(const std::optional<double>& value)
+    bool positive(double value) noexcept
     {
-        return !value ||
-            (std::isfinite(*value) && *value > 0.0);
+        return std::isfinite(value) &&
+            value > 0.0;
     }
 
-    double readNumber(const Json& value)
+    bool positiveOptional(
+        const std::optional<double>& value
+    ) noexcept
     {
-        require(value.is_number(), "Invalid numeric value");
-
-        double result = value.get<double>();
-
-        require(std::isfinite(result), "Non-finite numeric value");
-
-        return result;
+        return !value || positive(*value);
     }
 
-    int readInteger(const Json& value)
+    void normalizeLine(std::string& line)
+    {
+        if (!line.empty() &&
+            line.back() == '\r')
+        {
+            line.pop_back();
+        }
+    }
+
+    void removeUTF8BOM(std::string& line)
+    {
+        if (line.compare(
+            0,
+            3,
+            "\xEF\xBB\xBF"
+        ) == 0)
+        {
+            line.erase(0, 3);
+        }
+    }
+
+    Json parseJSON(
+        const std::string& value
+    )
+    {
+        require(
+            !value.empty(),
+            "Empty JSON field"
+        );
+
+        return Json::parse(value);
+    }
+
+    int jsonInteger(const Json& value)
     {
         require(
             value.is_number_integer(),
-            "Invalid integer value"
+            "Expected JSON integer"
         );
 
-        auto result = value.get<long long>();
+        if (value.is_number_unsigned())
+        {
+            const auto result =
+                value.get<unsigned long long>();
+
+            require(
+                result <= static_cast<
+                    unsigned long long
+                >(std::numeric_limits<int>::max()),
+                "JSON integer overflow"
+            );
+
+            return static_cast<int>(result);
+        }
+
+        const auto result =
+            value.get<long long>();
 
         require(
             result >= std::numeric_limits<int>::min() &&
             result <= std::numeric_limits<int>::max(),
-            "Integer out of range"
+            "JSON integer overflow"
         );
 
         return static_cast<int>(result);
     }
 
-    void validateCoordinate(const Json& coordinate)
+    std::size_t jsonIndex(const Json& value)
     {
         require(
-            coordinate.is_array() && coordinate.size() == 3,
-            "Invalid coordinate"
+            value.is_number_integer(),
+            "Expected nonnegative index"
         );
 
-        for (const auto& value : coordinate)
-            readNumber(value);
-    }
-
-    void validateCoordinates(const Json& coordinates)
-    {
-        require(
-            coordinates.is_array(),
-            "Invalid coordinate array"
-        );
-
-        for (const auto& coordinate : coordinates)
-            validateCoordinate(coordinate);
-    }
-
-    void validateMesh(const Json& mesh)
-    {
-        const auto& vertices = mesh.at("vertices");
-        const auto& normals = mesh.at("normals");
-        const auto& indices = mesh.at("indices");
-
-        validateCoordinates(vertices);
-        validateCoordinates(normals);
-
-        require(!vertices.empty(), "Empty mesh");
-
-        require(
-            normals.size() == vertices.size(),
-            "Inconsistent mesh normals"
-        );
-
-        require(
-            indices.is_array() && !indices.empty(),
-            "Invalid mesh indices"
-        );
-
-        for (const auto& triangle : indices)
+        if (value.is_number_unsigned())
         {
+            const auto result =
+                value.get<unsigned long long>();
+
             require(
-                triangle.is_array() && triangle.size() == 3,
-                "Invalid triangle"
+                result <=
+                    std::numeric_limits<std::size_t>::max(),
+                "Index overflow"
             );
 
-            int values[3];
+            return static_cast<std::size_t>(result);
+        }
 
-            for (int i = 0; i < 3; ++i)
+        const auto result =
+            value.get<long long>();
+
+        require(
+            result >= 0,
+            "Negative index"
+        );
+
+        require(
+            static_cast<unsigned long long>(result) <=
+                std::numeric_limits<std::size_t>::max(),
+            "Index overflow"
+        );
+
+        return static_cast<std::size_t>(result);
+    }
+
+    double jsonDouble(const Json& value)
+    {
+        require(
+            value.is_number(),
+            "Expected JSON number"
+        );
+
+        const double result =
+            value.get<double>();
+
+        require(
+            std::isfinite(result),
+            "Nonfinite JSON number"
+        );
+
+        return result;
+    }
+
+    float jsonFloat(const Json& value)
+    {
+        const double result =
+            jsonDouble(value);
+
+        require(
+            std::abs(result) <=
+                std::numeric_limits<float>::max(),
+            "Floating point overflow"
+        );
+
+        return static_cast<float>(result);
+    }
+
+    std::optional<double> optionalJSONDouble(
+        const Json& object,
+        const char* key
+    )
+    {
+        if (!object.contains(key) ||
+            object.at(key).is_null())
+        {
+            return std::nullopt;
+        }
+
+        return jsonDouble(
+            object.at(key)
+        );
+    }
+
+    std::optional<int> optionalJSONInteger(
+        const Json& object,
+        const char* key
+    )
+    {
+        if (!object.contains(key) ||
+            object.at(key).is_null())
+        {
+            return std::nullopt;
+        }
+
+        return jsonInteger(
+            object.at(key)
+        );
+    }
+
+    std::optional<std::size_t> optionalJSONIndex(
+        const Json& object,
+        const char* key
+    )
+    {
+        if (!object.contains(key) ||
+            object.at(key).is_null())
+        {
+            return std::nullopt;
+        }
+
+        return jsonIndex(
+            object.at(key)
+        );
+    }
+
+    AtomicRadii parseRadii(const Json& object)
+    {
+        AtomicRadii radii;
+
+        radii.mean = jsonDouble(
+            object.at("mean")
+        );
+
+        radii.rms = jsonDouble(
+            object.at("rms")
+        );
+
+        radii.r90 = jsonDouble(
+            object.at("r90")
+        );
+
+        radii.r95 = jsonDouble(
+            object.at("r95")
+        );
+
+        radii.r99 = jsonDouble(
+            object.at("r99")
+        );
+
+        return radii;
+    }
+
+    void validateRadii(const AtomicRadii& radii)
+    {
+        require(
+            positive(radii.mean) &&
+            positive(radii.rms) &&
+            positive(radii.r90) &&
+            positive(radii.r95) &&
+            positive(radii.r99),
+            "Invalid electronic radii"
+        );
+
+        require(
+            radii.r90 <= radii.r95 &&
+            radii.r95 <= radii.r99,
+            "Invalid probability radius ordering"
+        );
+    }
+
+    AtomicRotation parseRotation(
+        const Json& object
+    )
+    {
+        require(
+            object.is_array() &&
+            object.size() == 3,
+            "Invalid rotation dimensions"
+        );
+
+        AtomicRotation rotation{};
+
+        for (std::size_t row = 0; row < 3; ++row)
+        {
+            require(
+                object[row].is_array() &&
+                object[row].size() == 3,
+                "Invalid rotation row"
+            );
+
+            for (
+                std::size_t column = 0;
+                column < 3;
+                ++column
+            )
             {
-                values[i] = readInteger(triangle[i]);
-
-                require(
-                    values[i] >= 0 &&
-                    static_cast<std::size_t>(values[i]) <
-                        vertices.size(),
-                    "Mesh index out of range"
-                );
+                rotation[row][column] =
+                    jsonFloat(
+                        object[row][column]
+                    );
             }
-
-            require(
-                values[0] != values[1] &&
-                values[0] != values[2] &&
-                values[1] != values[2],
-                "Degenerate triangle"
-            );
         }
 
-        if (mesh.contains("phase"))
+        return rotation;
+    }
+
+    void validateRotation(
+        const AtomicRotation& rotation
+    )
+    {
+        constexpr double tolerance = 1e-5;
+
+        for (int i = 0; i < 3; ++i)
         {
-            const auto& phase = mesh.at("phase");
-
-            require(
-                phase.is_array() &&
-                phase.size() == vertices.size(),
-                "Invalid mesh phase"
-            );
-
-            for (const auto& value : phase)
+            for (int j = 0; j < 3; ++j)
             {
-                int sign = readInteger(value);
+                double product = 0.0;
 
-                require(
-                    sign == -1 || sign == 1,
-                    "Invalid phase sign"
-                );
-            }
-        }
-    }
-
-    void validateSurface(
-        const Json& surface,
-        double expectedIntegral
-    )
-    {
-        require(surface.is_object(), "Missing surface");
-
-        validateMesh(surface);
-
-        require(
-            surface.at("coordinate_unit") == "angstrom",
-            "Invalid surface unit"
-        );
-
-        double error =
-            readNumber(surface.at("relative_integral_error"));
-
-        double expected =
-            readNumber(surface.at("expected_integral"));
-
-        double integrated =
-            readNumber(surface.at("integrated_density"));
-
-        double threshold =
-            readNumber(surface.at("density_threshold"));
-
-        double target =
-            readNumber(surface.at("target_probability"));
-
-        double contained =
-            readNumber(surface.at("contained_fraction"));
-
-        require(
-            error >= 0.0 && error <= VOLUME_TOLERANCE,
-            "Invalid integration error"
-        );
-
-        require(
-            expected == expectedIntegral &&
-            integrated > 0.0,
-            "Invalid density integral"
-        );
-
-        require(
-            std::abs(
-                std::abs(integrated - expected) /
-                expected - error
-            ) <= 1e-8,
-            "Inconsistent integration error"
-        );
-
-        require(
-            threshold > 0.0 &&
-            target > 0.0 &&
-            target <= 1.0,
-            "Invalid surface threshold"
-        );
-
-        require(
-            contained >= target - 1e-8 &&
-            contained <= 1.0 + VOLUME_TOLERANCE + 1e-8,
-            "Invalid contained fraction"
-        );
-
-        require(
-            surface.at("vertex_count").get<std::size_t>() ==
-                surface.at("vertices").size(),
-            "Inconsistent vertex count"
-        );
-
-        require(
-            surface.at("triangle_count").get<std::size_t>() ==
-                surface.at("indices").size(),
-            "Inconsistent triangle count"
-        );
-    }
-
-    void validateSphereReference(
-        const Json& reference,
-        const Json& meshes
-    )
-    {
-        if (reference.is_null())
-            return;
-
-        require(
-            reference.is_object(),
-            "Invalid sphere reference"
-        );
-
-        std::string meshId =
-            reference.at("mesh_id").get<std::string>();
-
-        require(
-            meshes.contains(meshId),
-            "Missing referenced mesh"
-        );
-
-        require(
-            readNumber(reference.at("radius")) > 0.0,
-            "Invalid sphere radius"
-        );
-    }
-
-    void validateSphereReferences(
-        const Json& references,
-        const Json& meshes
-    )
-    {
-        require(
-            references.is_object(),
-            "Invalid sphere collection"
-        );
-
-        for (const auto& reference : references)
-            validateSphereReference(reference, meshes);
-    }
-
-    void validateRadii(const Json& geometry)
-    {
-        double mean = readNumber(geometry.at("mean_radius"));
-        double r90 = readNumber(geometry.at("radius_90"));
-        double r95 = readNumber(geometry.at("radius_95"));
-        double r99 = readNumber(geometry.at("radius_99"));
-
-        require(
-            mean > 0.0 &&
-            r90 > 0.0 &&
-            r90 <= r95 &&
-            r95 <= r99,
-            "Inconsistent electronic radii"
-        );
-    }
-
-    void validateMarkers(
-        const Json& markers,
-        int electrons
-    )
-    {
-        require(
-            electrons >= 0 &&
-            markers.is_array() &&
-            markers.size() ==
-                static_cast<std::size_t>(electrons),
-            "Inconsistent electron markers"
-        );
-
-        for (const auto& marker : markers)
-            validateCoordinate(marker.at("position"));
-    }
-
-    void validateNuclearGeometry(
-        const AtomicSpecies& atom,
-        const Json& meshes
-    )
-    {
-        const auto& geometry = atom.nuclear_geometry;
-
-        require(
-            geometry.is_object() &&
-            geometry.at("coordinate_unit") == "angstrom",
-            "Invalid nuclear geometry"
-        );
-
-        require(
-            geometry.at("radius_method") == atom.nuclear_method,
-            "Inconsistent nuclear method"
-        );
-
-        const auto& nucleons = geometry.at("nucleons");
-
-        require(nucleons.is_array(), "Invalid nucleon array");
-
-        int protons = 0;
-        int neutrons = 0;
-
-        for (const auto& nucleon : nucleons)
-        {
-            std::string type =
-                nucleon.at("type").get<std::string>();
-
-            if (type == "proton")
-                ++protons;
-            else if (type == "neutron")
-                ++neutrons;
-            else
-                throw std::runtime_error("Invalid nucleon type");
-
-            validateCoordinate(nucleon.at("position"));
-        }
-
-        require(
-            protons == atom.protons &&
-            neutrons == atom.neutrons,
-            "Inconsistent nuclear composition"
-        );
-
-        double radius =
-            readNumber(geometry.at("rms_radius"));
-
-        require(
-            radius > 0.0 &&
-            std::abs(radius - atom.nuclear_radius * 1e-5)
-                <= 1e-12,
-            "Inconsistent nuclear radius"
-        );
-
-        require(
-            readNumber(geometry.at("envelope_radius")) > 0.0,
-            "Invalid nuclear envelope"
-        );
-
-        require(
-            !geometry.at("surface").is_null(),
-            "Missing nuclear surface"
-        );
-
-        validateSphereReference(
-            geometry.at("surface"),
-            meshes
-        );
-    }
-
-    void validateRadialDistribution(const Json& subshell)
-    {
-        const auto& radial =
-            subshell.at("radial_distribution");
-
-        const auto& radii = radial.at("radius");
-        const auto& wavefunction = radial.at("wavefunction");
-        const auto& probability = radial.at("probability_density");
-        const auto& cumulative = radial.at("cumulative_probability");
-
-        require(
-            radii.is_array() &&
-            wavefunction.is_array() &&
-            probability.is_array() &&
-            cumulative.is_array() &&
-            !radii.empty() &&
-            radii.size() == wavefunction.size() &&
-            radii.size() == probability.size() &&
-            radii.size() == cumulative.size(),
-            "Invalid radial distribution"
-        );
-
-        double previousRadius = -1.0;
-        double previousProbability = 0.0;
-
-        for (std::size_t i = 0; i < radii.size(); ++i)
-        {
-            double radius = readNumber(radii[i]);
-            double density = readNumber(probability[i]);
-            double cdf = readNumber(cumulative[i]);
-
-            readNumber(wavefunction[i]);
-
-            require(
-                radius >= 0.0 &&
-                radius > previousRadius &&
-                density >= 0.0 &&
-                cdf >= previousProbability &&
-                cdf <= 1.0,
-                "Invalid radial distribution sample"
-            );
-
-            previousRadius = radius;
-            previousProbability = cdf;
-        }
-    }
-
-    void validateElectronicGeometry(const AtomicSpecies& atom)
-    {
-        const auto& shells = atom.shell_geometry;
-        const auto& subshells = atom.subshell_geometry;
-        const auto& orbitals = atom.orbital_geometry;
-        const auto& electronic = atom.electronic_geometry;
-
-        require(
-            shells.is_array() &&
-            subshells.is_array() &&
-            orbitals.is_array() &&
-            electronic.is_object(),
-            "Invalid electronic geometry"
-        );
-
-        require(
-            electronic.at("coordinate_unit") == "angstrom" &&
-            readInteger(electronic.at("electrons")) ==
-                atom.electrons,
-            "Inconsistent electronic geometry"
-        );
-
-        const auto& meshes = electronic.at("shared_meshes");
-
-        require(
-            meshes.is_object() &&
-            meshes.contains("unit_sphere"),
-            "Missing shared mesh"
-        );
-
-        for (const auto& mesh : meshes)
-            validateMesh(mesh);
-
-        validateNuclearGeometry(atom, meshes);
-
-        require(
-            shells.size() ==
-                static_cast<std::size_t>(atom.shell_count) &&
-            subshells.size() ==
-                static_cast<std::size_t>(atom.subshell_count),
-            "Inconsistent shell statistics"
-        );
-
-        std::set<int> shellIdentities;
-        std::set<std::pair<int, int>> subshellIdentities;
-        std::set<std::tuple<int, int, int>> orbitalIdentities;
-
-        int shellElectrons = 0;
-        int subshellElectrons = 0;
-        int orbitalElectrons = 0;
-        int occupiedOrbitals = 0;
-        int unpairedElectrons = 0;
-
-        for (const auto& shell : shells)
-        {
-            int n = readInteger(shell.at("n"));
-            int electrons = readInteger(shell.at("electrons"));
-
-            require(
-                n > 0 && electrons > 0,
-                "Invalid shell"
-            );
-
-            require(
-                shellIdentities.insert(n).second,
-                "Duplicate shell"
-            );
-
-            shellElectrons += electrons;
-
-            validateRadii(shell);
-
-            validateMarkers(
-                shell.at("electron_markers"),
-                electrons
-            );
-
-            validateSphereReferences(
-                shell.at("spheres"),
-                meshes
-            );
-
-            int selectedElectrons = 0;
-            int selectedSubshells = 0;
-
-            for (const auto& subshell : subshells)
-            {
-                if (readInteger(subshell.at("n")) == n)
+                for (int k = 0; k < 3; ++k)
                 {
-                    selectedElectrons +=
-                        readInteger(subshell.at("electrons"));
-
-                    ++selectedSubshells;
+                    product +=
+                        static_cast<double>(
+                            rotation[k][i]
+                        ) *
+                        rotation[k][j];
                 }
-            }
 
-            require(
-                selectedElectrons == electrons &&
-                selectedSubshells ==
-                    readInteger(shell.at("subshell_count")),
-                "Inconsistent shell occupation"
-            );
-        }
+                const double expected =
+                    i == j ? 1.0 : 0.0;
 
-        for (const auto& subshell : subshells)
-        {
-            int n = readInteger(subshell.at("n"));
-            int l = readInteger(subshell.at("l"));
-
-            int electrons =
-                readInteger(subshell.at("electrons"));
-
-            require(
-                n > 0 && l >= 0 && l <= 3 && l < n,
-                "Invalid subshell quantum numbers"
-            );
-
-            require(
-                electrons > 0 &&
-                electrons <= 2 * (2 * l + 1),
-                "Invalid subshell occupation"
-            );
-
-            require(
-                shellIdentities.count(n) != 0 &&
-                subshellIdentities.emplace(n, l).second,
-                "Invalid subshell identity"
-            );
-
-            subshellElectrons += electrons;
-
-            double effectiveCharge =
-                readNumber(subshell.at("effective_charge"));
-
-            require(
-                effectiveCharge > 0.0 &&
-                effectiveCharge <= atom.atomic_number,
-                "Invalid effective charge"
-            );
-
-            validateRadii(subshell);
-
-            validateMarkers(
-                subshell.at("electron_markers"),
-                electrons
-            );
-
-            validateSphereReferences(
-                subshell.at("spheres"),
-                meshes
-            );
-
-            const auto& nodes = subshell.at("radial_nodes");
-
-            require(
-                nodes.is_array() &&
-                nodes.size() ==
-                    static_cast<std::size_t>(n - l - 1),
-                "Invalid radial nodes"
-            );
-
-            for (const auto& node : nodes)
-            {
                 require(
-                    readNumber(node) > 0.0,
-                    "Invalid radial node radius"
+                    std::abs(product - expected) <
+                        tolerance,
+                    "Nonorthogonal rotation"
                 );
             }
+        }
 
-            validateRadialDistribution(subshell);
+        const double determinant =
+            rotation[0][0] *
+            (
+                rotation[1][1] * rotation[2][2] -
+                rotation[1][2] * rotation[2][1]
+            )
+            -
+            rotation[0][1] *
+            (
+                rotation[1][0] * rotation[2][2] -
+                rotation[1][2] * rotation[2][0]
+            )
+            +
+            rotation[0][2] *
+            (
+                rotation[1][0] * rotation[2][1] -
+                rotation[1][1] * rotation[2][0]
+            );
 
-            int selectedOrbitals = 0;
-            int selectedElectrons = 0;
+        require(
+            std::abs(determinant - 1.0) <
+                tolerance,
+            "Invalid rotation determinant"
+        );
+    }
 
-            for (const auto& orbital : orbitals)
+    std::vector<std::size_t> parseIndexList(
+        const Json& object
+    )
+    {
+        require(
+            object.is_array(),
+            "Expected index array"
+        );
+
+        std::vector<std::size_t> result;
+
+        result.reserve(object.size());
+
+        for (const auto& value : object)
+        {
+            result.push_back(
+                jsonIndex(value)
+            );
+        }
+
+        return result;
+    }
+
+    std::vector<AtomicVector> parseVectors(
+        const Json& object
+    )
+    {
+        require(
+            object.is_array(),
+            "Expected vector array"
+        );
+
+        std::vector<AtomicVector> result;
+
+        result.reserve(object.size());
+
+        for (const auto& value : object)
+        {
+            require(
+                value.is_array() &&
+                value.size() == 3,
+                "Invalid vector dimensions"
+            );
+
+            result.push_back({
+                jsonFloat(value[0]),
+                jsonFloat(value[1]),
+                jsonFloat(value[2])
+            });
+        }
+
+        return result;
+    }
+
+    std::vector<AtomicTriangle> parseTriangles(
+        const Json& object
+    )
+    {
+        require(
+            object.is_array(),
+            "Expected triangle array"
+        );
+
+        std::vector<AtomicTriangle> result;
+
+        result.reserve(object.size());
+
+        for (const auto& value : object)
+        {
+            require(
+                value.is_array() &&
+                value.size() == 3,
+                "Invalid triangle dimensions"
+            );
+
+            AtomicTriangle triangle{};
+
+            for (std::size_t i = 0; i < 3; ++i)
             {
-                if (
-                    readInteger(orbital.at("n")) == n &&
-                    readInteger(orbital.at("l")) == l
-                )
-                {
-                    ++selectedOrbitals;
+                const auto index =
+                    jsonIndex(value[i]);
 
-                    selectedElectrons +=
-                        readInteger(orbital.at("electrons"));
-                }
-            }
+                require(
+                    index <= std::numeric_limits<
+                        unsigned int
+                    >::max(),
+                    "Triangle index overflow"
+                );
 
-            require(
-                selectedOrbitals == 2 * l + 1 &&
-                selectedElectrons == electrons,
-                "Inconsistent subshell orbitals"
-            );
-        }
-
-        for (const auto& orbital : orbitals)
-        {
-            int n = readInteger(orbital.at("n"));
-            int l = readInteger(orbital.at("l"));
-
-            int index =
-                readInteger(orbital.at("orbital_index"));
-
-            int electrons =
-                readInteger(orbital.at("electrons"));
-
-            int spinUp =
-                readInteger(orbital.at("spin_up"));
-
-            int spinDown =
-                readInteger(orbital.at("spin_down"));
-
-            require(
-                n > 0 &&
-                l >= 0 &&
-                l <= 3 &&
-                l < n &&
-                index >= 0 &&
-                index < 2 * l + 1,
-                "Invalid orbital quantum numbers"
-            );
-
-            require(
-                subshellIdentities.count({n, l}) != 0 &&
-                orbitalIdentities.emplace(n, l, index).second,
-                "Invalid orbital identity"
-            );
-
-            require(
-                electrons >= 0 &&
-                electrons <= 2 &&
-                spinUp >= 0 &&
-                spinUp <= 1 &&
-                spinDown >= 0 &&
-                spinDown <= 1 &&
-                spinUp + spinDown == electrons,
-                "Invalid orbital occupation"
-            );
-
-            require(
-                orbital.at("occupied").get<bool>() ==
-                    (electrons > 0),
-                "Inconsistent orbital occupation"
-            );
-
-            orbitalElectrons += electrons;
-
-            if (electrons > 0)
-                ++occupiedOrbitals;
-
-            if (electrons == 1)
-                ++unpairedElectrons;
-
-            validateRadii(orbital);
-
-            validateMarkers(
-                orbital.at("electron_markers"),
-                electrons
-            );
-
-            const auto& points =
-                orbital.at("probability_points");
-
-            validateCoordinates(points);
-
-            require(
-                !points.empty(),
-                "Empty orbital probability cloud"
-            );
-
-            validateSurface(
-                orbital.at("surface"),
-                1.0
-            );
-        }
-
-        require(
-            shellElectrons == atom.electrons &&
-            subshellElectrons == atom.electrons &&
-            orbitalElectrons == atom.electrons,
-            "Inconsistent electronic occupation"
-        );
-
-        require(
-            occupiedOrbitals == atom.orbital_count &&
-            unpairedElectrons == atom.unpaired_electrons,
-            "Inconsistent orbital statistics"
-        );
-
-        const auto& surface = electronic.at("surface");
-
-        if (atom.electrons == 0)
-        {
-            require(
-                shells.empty() &&
-                subshells.empty() &&
-                orbitals.empty() &&
-                surface.is_null(),
-                "Electronic geometry without electrons"
-            );
-        }
-        else
-        {
-            validateSurface(
-                surface,
-                static_cast<double>(atom.electrons)
-            );
-        }
-
-        const auto& cloud = electronic.at("probability_cloud");
-
-        require(
-            cloud.is_array(),
-            "Invalid total probability cloud"
-        );
-
-        std::set<std::tuple<int, int, int>> cloudIdentities;
-
-        int cloudWeight = 0;
-
-        for (const auto& reference : cloud)
-        {
-            int n = readInteger(reference.at("n"));
-            int l = readInteger(reference.at("l"));
-
-            int index =
-                readInteger(reference.at("orbital_index"));
-
-            int weight =
-                readInteger(reference.at("weight"));
-
-            require(
-                cloudIdentities.emplace(n, l, index).second,
-                "Duplicate probability cloud reference"
-            );
-
-            bool found = false;
-
-            for (const auto& orbital : orbitals)
-            {
-                if (
-                    readInteger(orbital.at("n")) == n &&
-                    readInteger(orbital.at("l")) == l &&
-                    readInteger(orbital.at("orbital_index")) ==
+                triangle[i] =
+                    static_cast<unsigned int>(
                         index
-                )
-                {
-                    require(
-                        weight > 0 &&
-                        weight ==
-                            readInteger(orbital.at("electrons")),
-                        "Invalid probability cloud weight"
                     );
-
-                    require(
-                        reference.at("point_count")
-                            .get<std::size_t>() ==
-                        orbital.at("probability_points").size(),
-                        "Invalid probability cloud point count"
-                    );
-
-                    found = true;
-                    break;
-                }
             }
 
-            require(
-                found,
-                "Missing probability cloud reference"
-            );
-
-            cloudWeight += weight;
+            result.push_back(triangle);
         }
 
+        return result;
+    }
+
+    std::vector<int> parsePhase(
+        const Json& object
+    )
+    {
         require(
-            cloudWeight == atom.electrons,
-            "Inconsistent probability cloud weight"
+            object.is_array(),
+            "Expected phase array"
         );
 
-        validateSphereReferences(
-            electronic.at("spheres"),
-            meshes
+        std::vector<int> result;
+
+        result.reserve(object.size());
+
+        for (const auto& value : object)
+        {
+            const int phase =
+                jsonInteger(value);
+
+            require(
+                phase >= -1 && phase <= 1,
+                "Invalid orbital phase"
+            );
+
+            result.push_back(phase);
+        }
+
+        return result;
+    }
+
+    AtomicGeometryType parseGeometryType(
+        const std::string& value
+    )
+    {
+        if (value == "sphere")
+            return AtomicGeometryType::Sphere;
+
+        if (value == "nuclear_markers")
+            return AtomicGeometryType::NuclearMarkers;
+
+        if (value == "orbital_surface")
+            return AtomicGeometryType::OrbitalSurface;
+
+        if (value == "orbital_cloud")
+            return AtomicGeometryType::OrbitalCloud;
+
+        if (value == "orbital_markers")
+            return AtomicGeometryType::OrbitalMarkers;
+
+        if (value == "total_density")
+            return AtomicGeometryType::TotalDensity;
+
+        throw std::runtime_error(
+            "Unknown geometry type: " + value
         );
+    }
+
+    AtomicGeometryPrimitive parsePrimitive(
+        const std::string& value
+    )
+    {
+        if (value == "analytic_sphere")
+            return AtomicGeometryPrimitive::AnalyticSphere;
+
+        if (value == "analytic_spheres")
+            return AtomicGeometryPrimitive::AnalyticSpheres;
+
+        if (value == "sphere_instances")
+            return AtomicGeometryPrimitive::SphereInstances;
+
+        if (value == "geometry_reference")
+            return AtomicGeometryPrimitive::GeometryReference;
+
+        if (value == "points")
+            return AtomicGeometryPrimitive::Points;
+
+        if (value == "triangles")
+            return AtomicGeometryPrimitive::Triangles;
+
+        throw std::runtime_error(
+            "Unknown geometry primitive: " + value
+        );
+    }
+
+    const char* geometryTypeName(
+        AtomicGeometryType type
+    ) noexcept
+    {
+        switch (type)
+        {
+            case AtomicGeometryType::Sphere:
+                return "sphere";
+
+            case AtomicGeometryType::NuclearMarkers:
+                return "nuclear_markers";
+
+            case AtomicGeometryType::OrbitalSurface:
+                return "orbital_surface";
+
+            case AtomicGeometryType::OrbitalCloud:
+                return "orbital_cloud";
+
+            case AtomicGeometryType::OrbitalMarkers:
+                return "orbital_markers";
+
+            case AtomicGeometryType::TotalDensity:
+                return "total_density";
+        }
+
+        return "unknown";
+    }
+
+    const char* primitiveName(
+        AtomicGeometryPrimitive primitive
+    ) noexcept
+    {
+        switch (primitive)
+        {
+            case AtomicGeometryPrimitive::AnalyticSphere:
+                return "analytic_sphere";
+
+            case AtomicGeometryPrimitive::AnalyticSpheres:
+                return "analytic_spheres";
+
+            case AtomicGeometryPrimitive::SphereInstances:
+                return "sphere_instances";
+
+            case AtomicGeometryPrimitive::GeometryReference:
+                return "geometry_reference";
+
+            case AtomicGeometryPrimitive::Points:
+                return "points";
+
+            case AtomicGeometryPrimitive::Triangles:
+                return "triangles";
+        }
+
+        return "unknown";
+    }
+
+    AtomicParticleType parseParticleType(
+        const std::string& value
+    )
+    {
+        if (value == "proton")
+            return AtomicParticleType::Proton;
+
+        if (value == "neutron")
+            return AtomicParticleType::Neutron;
+
+        throw std::runtime_error(
+            "Unknown nuclear particle: " + value
+        );
+    }
+
+    AtomicGeometryParameters parseParameters(
+        const Json& object
+    )
+    {
+        require(
+            object.is_object(),
+            "Invalid geometry parameters"
+        );
+
+        AtomicGeometryParameters parameters;
+
+        parameters.sphere_id =
+            optionalJSONInteger(
+                object,
+                "sphere_id"
+            );
+
+        parameters.geometry_id =
+            optionalJSONInteger(
+                object,
+                "geometry_id"
+            );
+
+        parameters.radius =
+            optionalJSONDouble(
+                object,
+                "radius"
+            );
+
+        parameters.containment =
+            optionalJSONDouble(
+                object,
+                "containment"
+            );
+
+        parameters.integration_error =
+            optionalJSONDouble(
+                object,
+                "integration_error"
+            );
+
+        parameters.geometric_error =
+            optionalJSONDouble(
+                object,
+                "geometric_error"
+            );
+
+        parameters.reduction =
+            optionalJSONDouble(
+                object,
+                "reduction"
+            );
+
+        parameters.original_triangles =
+            optionalJSONIndex(
+                object,
+                "original_triangles"
+            );
+
+        parameters.stored_triangles =
+            optionalJSONIndex(
+                object,
+                "stored_triangles"
+            );
+
+        parameters.capacity =
+            optionalJSONInteger(
+                object,
+                "capacity"
+            );
+
+        if (object.contains("scale"))
+        {
+            parameters.scale = jsonDouble(
+                object.at("scale")
+            );
+        }
+
+        if (object.contains("rotation"))
+        {
+            parameters.rotation = parseRotation(
+                object.at("rotation")
+            );
+        }
+
+        if (object.contains("use_phase"))
+        {
+            parameters.use_phase =
+                object.at("use_phase").get<bool>();
+        }
+
+        if (object.contains("coordinate_system"))
+        {
+            parameters.coordinate_system =
+                object.at(
+                    "coordinate_system"
+                ).get<std::string>();
+        }
+
+        if (object.contains("surfaces"))
+        {
+            const auto& surfaces =
+                object.at("surfaces");
+
+            require(
+                surfaces.is_array(),
+                "Invalid analytic surfaces"
+            );
+
+            parameters.surfaces.reserve(
+                surfaces.size()
+            );
+
+            for (const auto& value : surfaces)
+            {
+                AtomicAnalyticSurface surface;
+
+                surface.radius = jsonDouble(
+                    value.at("radius")
+                );
+
+                surface.outward =
+                    value.at("outward").get<bool>();
+
+                if (value.contains("phase"))
+                {
+                    surface.phase = jsonInteger(
+                        value.at("phase")
+                    );
+                }
+
+                parameters.surfaces.push_back(
+                    surface
+                );
+            }
+        }
+
+        if (object.contains("particle_types"))
+        {
+            const auto& types =
+                object.at("particle_types");
+
+            require(
+                types.is_array(),
+                "Invalid particle type array"
+            );
+
+            parameters.particle_types.reserve(
+                types.size()
+            );
+
+            for (const auto& value : types)
+            {
+                parameters.particle_types.push_back(
+                    parseParticleType(
+                        value.get<std::string>()
+                    )
+                );
+            }
+        }
+
+        return parameters;
+    }
+
+    AtomicOrbital parseOrbital(
+        const Json& object
+    )
+    {
+        AtomicOrbital orbital;
+
+        orbital.n = jsonInteger(
+            object.at("n")
+        );
+
+        orbital.l = jsonInteger(
+            object.at("l")
+        );
+
+        orbital.index = jsonInteger(
+            object.at("index")
+        );
+
+        orbital.type =
+            object.at("type").get<std::string>();
+
+        orbital.electrons = jsonInteger(
+            object.at("electrons")
+        );
+
+        orbital.scale = jsonDouble(
+            object.at("scale")
+        );
+
+        orbital.rotation = parseRotation(
+            object.at("rotation")
+        );
+
+        orbital.radii = parseRadii(
+            object.at("radii")
+        );
+
+        orbital.surface_id = jsonInteger(
+            object.at("surface_id")
+        );
+
+        orbital.cloud_id = jsonInteger(
+            object.at("cloud_id")
+        );
+
+        orbital.markers_id = jsonInteger(
+            object.at("markers_id")
+        );
+
+        return orbital;
+    }
+
+    AtomicSubshell parseSubshell(
+        const Json& object
+    )
+    {
+        AtomicSubshell subshell;
+
+        subshell.n = jsonInteger(
+            object.at("n")
+        );
+
+        subshell.l = jsonInteger(
+            object.at("l")
+        );
+
+        subshell.type =
+            object.at("type").get<std::string>();
+
+        subshell.electrons = jsonInteger(
+            object.at("electrons")
+        );
+
+        subshell.radii = parseRadii(
+            object.at("radii")
+        );
+
+        subshell.orbital_indices = parseIndexList(
+            object.at("orbital_indices")
+        );
+
+        return subshell;
+    }
+
+    AtomicShell parseShell(
+        const Json& object
+    )
+    {
+        AtomicShell shell;
+
+        shell.n = jsonInteger(
+            object.at("n")
+        );
+
+        shell.electrons = jsonInteger(
+            object.at("electrons")
+        );
+
+        shell.radii = parseRadii(
+            object.at("radii")
+        );
+
+        shell.subshell_indices = parseIndexList(
+            object.at("subshell_indices")
+        );
+
+        return shell;
+    }
+
+    template<typename T, typename Parser>
+    std::vector<T> parseObjectArray(
+        const std::string& serialized,
+        Parser parser
+    )
+    {
+        const Json object =
+            parseJSON(serialized);
+
+        require(
+            object.is_array(),
+            "Expected JSON object array"
+        );
+
+        std::vector<T> result;
+
+        result.reserve(object.size());
+
+        for (const auto& value : object)
+        {
+            require(
+                value.is_object(),
+                "Invalid JSON array member"
+            );
+
+            result.push_back(
+                parser(value)
+            );
+        }
+
+        return result;
+    }
+
+    void validateMembership(
+        const std::vector<int>& membership,
+        const char* message
+    )
+    {
+        for (int count : membership)
+        {
+            require(
+                count == 1,
+                message
+            );
+        }
     }
 }
+
 
 bool AtomicCatalog::parseCSVLine(
     const std::string& line,
@@ -870,34 +1036,38 @@ bool AtomicCatalog::parseCSVLine(
 
     for (std::size_t i = 0; i < line.size(); ++i)
     {
-        char c = line[i];
+        const char c = line[i];
 
         if (quoted)
         {
-            if (c == '"')
+            if (c != '"')
             {
-                if (
-                    i + 1 < line.size() &&
-                    line[i + 1] == '"'
-                )
-                {
-                    field += '"';
-                    ++i;
-                }
-                else
-                {
-                    quoted = false;
-                    closed = true;
-                }
+                field += c;
+                continue;
+            }
+
+            if (
+                i + 1 < line.size() &&
+                line[i + 1] == '"'
+            )
+            {
+                field += '"';
+                ++i;
             }
             else
             {
-                field += c;
+                quoted = false;
+                closed = true;
             }
+
+            continue;
         }
-        else if (c == ',')
+
+        if (c == ',')
         {
-            fields.push_back(std::move(field));
+            fields.push_back(
+                std::move(field)
+            );
 
             field.clear();
             closed = false;
@@ -921,524 +1091,1583 @@ bool AtomicCatalog::parseCSVLine(
     if (quoted)
         return false;
 
-    fields.push_back(std::move(field));
+    fields.push_back(
+        std::move(field)
+    );
 
     return true;
 }
 
-bool AtomicCatalog::validateHeader(
+
+bool AtomicCatalog::validateSpeciesHeader(
     const std::vector<std::string>& fields
 )
 {
-    static const std::vector<std::string> expected =
+    static constexpr std::array<
+        std::string_view,
+        SPECIES_COLUMN_COUNT
+    > expected =
     {
         "species_id",
         "name",
-        "common_name",
         "symbol",
-        "atomic_number",
-        "mass_number",
-        "charge",
         "protons",
         "neutrons",
         "electrons",
-        "neutral_isotope_mass",
-        "electron_configuration",
-        "shell_count",
-        "subshell_count",
-        "orbital_count",
-        "unpaired_electrons",
-        "electronic_state",
-        "electronic_spin",
-        "nuclear_state",
-        "nuclear_spin",
-        "nuclear_stability",
         "nuclear_radius",
+        "atomic_radius",
         "covalent_radius",
         "vdw_radius",
-        "ionization_energy",
-        "electron_affinity",
-        "electronic_mean_radius",
-        "electronic_radius_90",
-        "electronic_radius_95",
-        "electronic_radius_99",
-        "nuclear_geometry",
-        "shell_geometry",
-        "subshell_geometry",
-        "orbital_geometry",
-        "electronic_geometry",
-        "nuclear_method",
-        "electronic_method"
+        "shells",
+        "subshells",
+        "orbitals",
+        "nuclear_geometry_id",
+        "density_geometry_id"
     };
 
-    return fields == expected;
+    return fields.size() == expected.size() &&
+        std::equal(
+            fields.begin(),
+            fields.end(),
+            expected.begin()
+        );
 }
 
-bool AtomicCatalog::parseSpecies(
-    const std::vector<std::string>& fields,
-    AtomicSpecies& atom
+
+bool AtomicCatalog::validateGeometryHeader(
+    const std::vector<std::string>& fields
 )
 {
-    if (fields.size() != COLUMN_COUNT)
-        return false;
-
-    try
+    static constexpr std::array<
+        std::string_view,
+        GEOMETRY_COLUMN_COUNT
+    > expected =
     {
-        atom.species_id = parseInteger(fields[0]);
+        "geometry_id",
+        "name",
+        "type",
+        "primitive",
+        "parameters",
+        "vertices",
+        "normals",
+        "indices",
+        "phase"
+    };
 
-        atom.name = fields[1];
-        atom.common_name = fields[2];
-        atom.symbol = fields[3];
-
-        atom.atomic_number = parseInteger(fields[4]);
-        atom.mass_number = parseInteger(fields[5]);
-        atom.charge = parseInteger(fields[6]);
-
-        atom.protons = parseInteger(fields[7]);
-        atom.neutrons = parseInteger(fields[8]);
-        atom.electrons = parseInteger(fields[9]);
-
-        atom.neutral_isotope_mass = parseDouble(fields[10]);
-
-        atom.electron_configuration = fields[11];
-
-        atom.shell_count = parseInteger(fields[12]);
-        atom.subshell_count = parseInteger(fields[13]);
-        atom.orbital_count = parseInteger(fields[14]);
-        atom.unpaired_electrons = parseInteger(fields[15]);
-
-        atom.electronic_state = fields[16];
-        atom.electronic_spin = parseDouble(fields[17]);
-
-        atom.nuclear_state = fields[18];
-        atom.nuclear_spin = parseDouble(fields[19]);
-        atom.nuclear_stability = parseBoolean(fields[20]);
-
-        atom.nuclear_radius = parseDouble(fields[21]);
-
-        atom.covalent_radius = parseOptionalDouble(fields[22]);
-        atom.vdw_radius = parseOptionalDouble(fields[23]);
-
-        atom.ionization_energy = parseOptionalDouble(fields[24]);
-        atom.electron_affinity = parseOptionalDouble(fields[25]);
-
-        atom.electronic_mean_radius =
-            parseOptionalDouble(fields[26]);
-
-        atom.electronic_radius_90 =
-            parseOptionalDouble(fields[27]);
-
-        atom.electronic_radius_95 =
-            parseOptionalDouble(fields[28]);
-
-        atom.electronic_radius_99 =
-            parseOptionalDouble(fields[29]);
-
-        atom.nuclear_geometry = Json::parse(fields[30]);
-        atom.shell_geometry = Json::parse(fields[31]);
-        atom.subshell_geometry = Json::parse(fields[32]);
-        atom.orbital_geometry = Json::parse(fields[33]);
-        atom.electronic_geometry = Json::parse(fields[34]);
-
-        atom.nuclear_method = fields[35];
-        atom.electronic_method = fields[36];
-    }
-    catch (const std::exception& error)
-    {
-        std::cerr
-            << "CSV parsing error: "
-            << error.what()
-            << '\n';
-
-        return false;
-    }
-
-    return true;
+    return fields.size() == expected.size() &&
+        std::equal(
+            fields.begin(),
+            fields.end(),
+            expected.begin()
+        );
 }
 
-bool AtomicCatalog::validateSpecies(
-    const AtomicSpecies& atom
+
+AtomicSpecies AtomicCatalog::parseSpecies(
+    const std::vector<std::string>& fields
 )
 {
-    try
-    {
-        require(
-            atom.species_id > 0 &&
-            atom.atomic_number > 0 &&
-            atom.mass_number >= atom.atomic_number,
-            "Invalid atomic identity"
+    require(
+        fields.size() == SPECIES_COLUMN_COUNT,
+        "Invalid species column count"
+    );
+
+    AtomicSpecies atom;
+
+    atom.species_id =
+        parseInteger(fields[0]);
+
+    atom.name = fields[1];
+    atom.symbol = fields[2];
+
+    atom.protons =
+        parseInteger(fields[3]);
+
+    atom.neutrons =
+        parseInteger(fields[4]);
+
+    atom.electrons =
+        parseInteger(fields[5]);
+
+    atom.nuclear_radius =
+        parseDouble(fields[6]);
+
+    atom.atomic_radius =
+        parseOptionalDouble(fields[7]);
+
+    atom.covalent_radius =
+        parseOptionalDouble(fields[8]);
+
+    atom.vdw_radius =
+        parseOptionalDouble(fields[9]);
+
+    atom.shells =
+        parseObjectArray<AtomicShell>(
+            fields[10],
+            parseShell
         );
 
-        require(
-            !atom.name.empty() &&
-            !atom.common_name.empty() &&
-            !atom.symbol.empty() &&
-            !atom.electron_configuration.empty() &&
-            !atom.electronic_state.empty() &&
-            !atom.nuclear_state.empty() &&
-            !atom.nuclear_method.empty() &&
-            !atom.electronic_method.empty(),
-            "Missing atomic properties"
+    atom.subshells =
+        parseObjectArray<AtomicSubshell>(
+            fields[11],
+            parseSubshell
         );
 
-        require(
-            atom.protons == atom.atomic_number &&
-            atom.neutrons ==
-                atom.mass_number - atom.atomic_number &&
-            atom.electrons >= 0 &&
-            atom.electrons ==
-                static_cast<long long>(atom.atomic_number) -
-                atom.charge,
-            "Invalid atomic composition"
+    atom.orbitals =
+        parseObjectArray<AtomicOrbital>(
+            fields[12],
+            parseOrbital
         );
 
-        require(
-            atom.neutral_isotope_mass > 0.0 &&
-            atom.nuclear_radius > 0.0 &&
-            atom.electronic_spin >= 0.0 &&
-            atom.nuclear_spin >= 0.0,
-            "Invalid physical properties"
-        );
+    atom.nuclear_geometry_id =
+        parseInteger(fields[13]);
 
-        require(
-            atom.shell_count >= 0 &&
-            atom.subshell_count >= atom.shell_count &&
-            atom.orbital_count >= atom.subshell_count &&
-            atom.orbital_count <= atom.electrons &&
-            atom.unpaired_electrons >= 0 &&
-            atom.unpaired_electrons <= atom.orbital_count &&
-            static_cast<long long>(atom.orbital_count) * 2 >=
-                atom.electrons,
-            "Invalid electronic statistics"
-        );
+    atom.density_geometry_id =
+        parseOptionalInteger(fields[14]);
 
-        require(
-            positiveOptional(atom.covalent_radius) &&
-            positiveOptional(atom.vdw_radius) &&
-            positiveOptional(atom.ionization_energy) &&
-            positiveOptional(atom.electronic_mean_radius) &&
-            positiveOptional(atom.electronic_radius_90) &&
-            positiveOptional(atom.electronic_radius_95) &&
-            positiveOptional(atom.electronic_radius_99),
-            "Invalid optional physical properties"
-        );
-
-        if (atom.charge != 0)
-        {
-            require(
-                !atom.covalent_radius &&
-                !atom.vdw_radius,
-                "Neutral radius assigned to ion"
-            );
-        }
-
-        if (atom.electrons == 0)
-        {
-            require(
-                atom.electron_configuration == "none" &&
-                atom.electronic_state == "not_applicable" &&
-                atom.electronic_spin == 0.0 &&
-                atom.electronic_method == "not_applicable",
-                "Invalid empty electronic state"
-            );
-
-            require(
-                !atom.electronic_mean_radius &&
-                !atom.electronic_radius_90 &&
-                !atom.electronic_radius_95 &&
-                !atom.electronic_radius_99 &&
-                !atom.ionization_energy,
-                "Electronic properties without electrons"
-            );
-        }
-        else
-        {
-            require(
-                atom.shell_count > 0 &&
-                atom.electron_configuration != "none",
-                "Invalid electronic configuration"
-            );
-
-            require(
-                atom.electronic_mean_radius &&
-                atom.electronic_radius_90 &&
-                atom.electronic_radius_95 &&
-                atom.electronic_radius_99,
-                "Missing electronic radii"
-            );
-
-            require(
-                *atom.electronic_radius_90 <=
-                    *atom.electronic_radius_95 &&
-                *atom.electronic_radius_95 <=
-                    *atom.electronic_radius_99,
-                "Invalid electronic radius order"
-            );
-        }
-
-        validateElectronicGeometry(atom);
-    }
-    catch (const std::exception& error)
-    {
-        std::cerr
-            << "Species validation error: "
-            << atom.species_id
-            << " | "
-            << error.what()
-            << '\n';
-
-        return false;
-    }
-
-    return true;
+    return atom;
 }
 
-bool AtomicCatalog::load(const std::string& filePath)
+
+AtomicGeometryResource AtomicCatalog::parseGeometry(
+    const std::vector<std::string>& fields
+)
 {
-    std::ifstream file(filePath, std::ios::binary);
+    require(
+        fields.size() == GEOMETRY_COLUMN_COUNT,
+        "Invalid geometry column count"
+    );
 
-    if (!file)
-    {
-        std::cerr
-            << "Cannot open catalog: "
-            << filePath
-            << '\n';
+    AtomicGeometryResource resource;
 
-        return false;
-    }
+    resource.geometry_id =
+        parseInteger(fields[0]);
 
-    std::vector<AtomicSpecies> loaded;
+    resource.name = fields[1];
 
-    std::unordered_map<int, std::size_t> index;
+    resource.type =
+        parseGeometryType(fields[2]);
 
-    std::unordered_set<std::string> identities;
+    resource.primitive =
+        parsePrimitive(fields[3]);
 
-    std::string line;
+    resource.parameters =
+        parseParameters(
+            parseJSON(fields[4])
+        );
+
+    resource.vertices =
+        parseVectors(
+            parseJSON(fields[5])
+        );
+
+    resource.normals =
+        parseVectors(
+            parseJSON(fields[6])
+        );
+
+    resource.indices =
+        parseTriangles(
+            parseJSON(fields[7])
+        );
+
+    resource.phase =
+        parsePhase(
+            parseJSON(fields[8])
+        );
+
+    return resource;
+}
+
+
+void AtomicCatalog::loadSpeciesFile(
+    const std::string& filePath
+)
+{
+    std::ifstream file(
+        filePath,
+        std::ios::binary
+    );
+
+    require(
+        static_cast<bool>(file),
+        "Cannot open species catalog: " + filePath
+    );
+
     std::vector<std::string> fields;
 
-    fields.reserve(COLUMN_COUNT);
+    fields.reserve(
+        SPECIES_COLUMN_COUNT
+    );
 
-    if (!std::getline(file, line))
-        return false;
-
-    if (line.compare(0, 3, "\xEF\xBB\xBF") == 0)
-        line.erase(0, 3);
-
-    if (!line.empty() && line.back() == '\r')
-        line.pop_back();
-
-    if (
-        !parseCSVLine(line, fields) ||
-        !validateHeader(fields)
-    )
-    {
-        std::cerr << "Invalid catalog header.\n";
-
-        return false;
-    }
+    std::string line;
 
     std::size_t lineNumber = 1;
 
-    while (std::getline(file, line))
+    try
     {
-        ++lineNumber;
-
-        if (!line.empty() && line.back() == '\r')
-            line.pop_back();
-
-        if (line.empty())
-            continue;
-
-        AtomicSpecies atom;
-
-        if (
-            !parseCSVLine(line, fields) ||
-            !parseSpecies(fields, atom) ||
-            !validateSpecies(atom)
-        )
-        {
-            std::cerr
-                << "Invalid species at line "
-                << lineNumber
-                << '\n';
-
-            return false;
-        }
-
-        std::string identity =
-            std::to_string(atom.atomic_number) + ":" +
-            std::to_string(atom.mass_number) + ":" +
-            std::to_string(atom.charge) + ":" +
-            atom.electronic_state + ":" +
-            atom.nuclear_state;
-
-        if (
-            index.count(atom.species_id) ||
-            !identities.insert(identity).second
-        )
-        {
-            std::cerr
-                << "Duplicate species at line "
-                << lineNumber
-                << '\n';
-
-            return false;
-        }
-
-        index.emplace(
-            atom.species_id,
-            loaded.size()
+        require(
+            static_cast<bool>(
+                std::getline(file, line)
+            ),
+            "Empty species catalog"
         );
 
-        loaded.push_back(std::move(atom));
+        removeUTF8BOM(line);
+        normalizeLine(line);
+
+        require(
+            parseCSVLine(line, fields) &&
+            validateSpeciesHeader(fields),
+            "Invalid species catalog header"
+        );
+
+        while (std::getline(file, line))
+        {
+            ++lineNumber;
+
+            normalizeLine(line);
+
+            if (line.empty())
+                continue;
+
+            require(
+                parseCSVLine(line, fields),
+                "Malformed species CSV row"
+            );
+
+            AtomicSpecies atom =
+                parseSpecies(fields);
+
+            require(
+                speciesIndex.emplace(
+                    atom.species_id,
+                    species.size()
+                ).second,
+                "Duplicate species ID"
+            );
+
+            species.push_back(
+                std::move(atom)
+            );
+        }
+
+        require(
+            !file.bad() && file.eof(),
+            "Species catalog reading error"
+        );
+
+        require(
+            !species.empty(),
+            "No atomic species found"
+        );
+    }
+    catch (const std::exception& error)
+    {
+        throw std::runtime_error(
+            filePath +
+            ":" +
+            std::to_string(lineNumber) +
+            ": " +
+            error.what()
+        );
+    }
+}
+
+
+void AtomicCatalog::loadGeometryFile(
+    const std::string& filePath
+)
+{
+    std::ifstream file(
+        filePath,
+        std::ios::binary
+    );
+
+    require(
+        static_cast<bool>(file),
+        "Cannot open geometry catalog: " + filePath
+    );
+
+    std::vector<std::string> fields;
+
+    fields.reserve(
+        GEOMETRY_COLUMN_COUNT
+    );
+
+    std::string line;
+
+    std::size_t lineNumber = 1;
+
+    try
+    {
+        require(
+            static_cast<bool>(
+                std::getline(file, line)
+            ),
+            "Empty geometry catalog"
+        );
+
+        removeUTF8BOM(line);
+        normalizeLine(line);
+
+        require(
+            parseCSVLine(line, fields) &&
+            validateGeometryHeader(fields),
+            "Invalid geometry catalog header"
+        );
+
+        while (std::getline(file, line))
+        {
+            ++lineNumber;
+
+            normalizeLine(line);
+
+            if (line.empty())
+                continue;
+
+            require(
+                parseCSVLine(line, fields),
+                "Malformed geometry CSV row"
+            );
+
+            AtomicGeometryResource resource =
+                parseGeometry(fields);
+
+            require(
+                geometryIndex.emplace(
+                    resource.geometry_id,
+                    geometryResources.size()
+                ).second,
+                "Duplicate geometry ID"
+            );
+
+            geometryResources.push_back(
+                std::move(resource)
+            );
+        }
+
+        require(
+            !file.bad() && file.eof(),
+            "Geometry catalog reading error"
+        );
+
+        require(
+            !geometryResources.empty(),
+            "No geometry resources found"
+        );
+    }
+    catch (const std::exception& error)
+    {
+        throw std::runtime_error(
+            filePath +
+            ":" +
+            std::to_string(lineNumber) +
+            ": " +
+            error.what()
+        );
+    }
+}
+
+
+const AtomicGeometryResource&
+AtomicCatalog::requireGeometry(
+    int geometryId,
+    AtomicGeometryType expectedType
+) const
+{
+    const auto* resource =
+        findGeometryById(geometryId);
+
+    require(
+        resource != nullptr,
+        "Missing geometry ID: " +
+            std::to_string(geometryId)
+    );
+
+    require(
+        resource->type == expectedType,
+        "Unexpected geometry type for ID: " +
+            std::to_string(geometryId)
+    );
+
+    return *resource;
+}
+
+
+void AtomicCatalog::validateGeometry(
+    const AtomicGeometryResource& resource
+) const
+{
+    require(
+        resource.geometry_id > 0,
+        "Invalid geometry ID"
+    );
+
+    require(
+        !resource.name.empty(),
+        "Missing geometry name"
+    );
+
+    const auto& parameters =
+        resource.parameters;
+
+    const auto& vertices =
+        resource.vertices;
+
+    const auto& normals =
+        resource.normals;
+
+    const auto& indices =
+        resource.indices;
+
+    const auto& phase =
+        resource.phase;
+
+    require(
+        positive(parameters.scale),
+        "Invalid geometry scale"
+    );
+
+    require(
+        positiveOptional(parameters.radius),
+        "Invalid geometry radius"
+    );
+
+    if (parameters.containment)
+    {
+        require(
+            *parameters.containment > 0.0 &&
+            *parameters.containment < 1.0,
+            "Invalid containment probability"
+        );
     }
 
-    if (file.bad() || !file.eof() || loaded.empty())
-        return false;
+    if (parameters.integration_error)
+    {
+        require(
+            *parameters.integration_error >= 0.0 &&
+            *parameters.integration_error <= 0.020001,
+            "Invalid density integration error"
+        );
+    }
 
-    species = std::move(loaded);
-    speciesIndex = std::move(index);
+    if (parameters.geometric_error)
+    {
+        require(
+            *parameters.geometric_error >= 0.0 &&
+            *parameters.geometric_error <= 0.035001,
+            "Invalid geometric approximation error"
+        );
+    }
 
-    return true;
+    if (parameters.reduction)
+    {
+        require(
+            *parameters.reduction >= 0.0 &&
+            *parameters.reduction <= 1.0,
+            "Invalid mesh reduction"
+        );
+    }
+
+    if (parameters.stored_triangles)
+    {
+        require(
+            *parameters.stored_triangles ==
+                indices.size(),
+            "Stored triangle count mismatch"
+        );
+    }
+
+    if (parameters.original_triangles)
+    {
+        require(
+            *parameters.original_triangles >=
+                indices.size(),
+            "Invalid original triangle count"
+        );
+    }
+
+    if (!normals.empty())
+    {
+        require(
+            normals.size() == vertices.size(),
+            "Invalid normal count"
+        );
+
+        for (const auto& normal : normals)
+        {
+            const double length =
+                std::sqrt(
+                    static_cast<double>(normal[0]) *
+                        normal[0] +
+                    static_cast<double>(normal[1]) *
+                        normal[1] +
+                    static_cast<double>(normal[2]) *
+                        normal[2]
+                );
+
+            require(
+                std::abs(length - 1.0) < 1e-4,
+                "Nonnormalized geometry normal"
+            );
+        }
+    }
+
+    for (const auto& triangle : indices)
+    {
+        require(
+            triangle[0] < vertices.size() &&
+            triangle[1] < vertices.size() &&
+            triangle[2] < vertices.size(),
+            "Triangle index out of range"
+        );
+
+        require(
+            triangle[0] != triangle[1] &&
+            triangle[1] != triangle[2] &&
+            triangle[2] != triangle[0],
+            "Degenerate triangle indices"
+        );
+    }
+
+    require(
+        phase.empty() ||
+        phase.size() == vertices.size(),
+        "Invalid phase count"
+    );
+
+    if (parameters.sphere_id)
+    {
+        require(
+            *parameters.sphere_id <
+                resource.geometry_id,
+            "Forward or cyclic sphere reference"
+        );
+
+        const auto& sphere =
+            requireGeometry(
+                *parameters.sphere_id,
+                AtomicGeometryType::Sphere
+            );
+
+        require(
+            sphere.primitive ==
+                AtomicGeometryPrimitive::AnalyticSphere,
+            "Invalid sphere resource"
+        );
+    }
+
+    if (parameters.geometry_id)
+    {
+        require(
+            *parameters.geometry_id <
+                resource.geometry_id,
+            "Forward or cyclic geometry reference"
+        );
+
+        require(
+            findGeometryById(
+                *parameters.geometry_id
+            ) != nullptr,
+            "Missing referenced geometry"
+        );
+    }
+
+    switch (resource.primitive)
+    {
+        case AtomicGeometryPrimitive::AnalyticSphere:
+        {
+            require(
+                resource.type ==
+                    AtomicGeometryType::Sphere,
+                "Invalid analytic sphere type"
+            );
+
+            require(
+                parameters.radius.has_value(),
+                "Missing analytic sphere radius"
+            );
+
+            require(
+                vertices.empty() &&
+                normals.empty() &&
+                indices.empty() &&
+                phase.empty(),
+                "Redundant analytic sphere data"
+            );
+
+            break;
+        }
+
+        case AtomicGeometryPrimitive::AnalyticSpheres:
+        {
+            require(
+                resource.type ==
+                    AtomicGeometryType::OrbitalSurface ||
+                resource.type ==
+                    AtomicGeometryType::TotalDensity,
+                "Invalid analytic surface type"
+            );
+
+            require(
+                parameters.sphere_id.has_value(),
+                "Missing analytic sphere reference"
+            );
+
+            require(
+                !parameters.surfaces.empty(),
+                "Missing analytic surfaces"
+            );
+
+            require(
+                vertices.empty() &&
+                normals.empty() &&
+                indices.empty() &&
+                phase.empty(),
+                "Redundant analytic surface data"
+            );
+
+            double previousRadius = 0.0;
+
+            for (
+                const auto& surface :
+                parameters.surfaces
+            )
+            {
+                require(
+                    positive(surface.radius),
+                    "Invalid analytic surface radius"
+                );
+
+                require(
+                    surface.radius > previousRadius,
+                    "Invalid analytic surface ordering"
+                );
+
+                require(
+                    surface.phase >= -1 &&
+                    surface.phase <= 1,
+                    "Invalid analytic surface phase"
+                );
+
+                previousRadius =
+                    surface.radius;
+            }
+
+            break;
+        }
+
+        case AtomicGeometryPrimitive::SphereInstances:
+        {
+            require(
+                resource.type ==
+                    AtomicGeometryType::NuclearMarkers ||
+                resource.type ==
+                    AtomicGeometryType::OrbitalMarkers,
+                "Invalid sphere instance type"
+            );
+
+            require(
+                parameters.sphere_id.has_value(),
+                "Missing sphere instance reference"
+            );
+
+            require(
+                !vertices.empty() &&
+                normals.empty() &&
+                indices.empty() &&
+                phase.empty(),
+                "Invalid sphere instance data"
+            );
+
+            if (
+                resource.type ==
+                AtomicGeometryType::NuclearMarkers
+            )
+            {
+                require(
+                    parameters.particle_types.size() ==
+                        vertices.size(),
+                    "Invalid nuclear particle count"
+                );
+            }
+
+            if (
+                resource.type ==
+                AtomicGeometryType::OrbitalMarkers
+            )
+            {
+                require(
+                    parameters.capacity.has_value() &&
+                    *parameters.capacity == 2 &&
+                    vertices.size() == 2,
+                    "Invalid orbital marker capacity"
+                );
+            }
+
+            break;
+        }
+
+        case AtomicGeometryPrimitive::GeometryReference:
+        {
+            require(
+                resource.type ==
+                    AtomicGeometryType::TotalDensity,
+                "Invalid geometry reference type"
+            );
+
+            require(
+                parameters.geometry_id.has_value(),
+                "Missing geometry reference"
+            );
+
+            requireGeometry(
+                *parameters.geometry_id,
+                AtomicGeometryType::OrbitalSurface
+            );
+
+            require(
+                vertices.empty() &&
+                normals.empty() &&
+                indices.empty() &&
+                phase.empty(),
+                "Redundant referenced geometry data"
+            );
+
+            validateRotation(
+                parameters.rotation
+            );
+
+            break;
+        }
+
+        case AtomicGeometryPrimitive::Points:
+        {
+            require(
+                resource.type ==
+                    AtomicGeometryType::OrbitalCloud,
+                "Invalid point cloud type"
+            );
+
+            require(
+                !vertices.empty() &&
+                normals.empty() &&
+                indices.empty() &&
+                phase.empty(),
+                "Invalid point cloud data"
+            );
+
+            break;
+        }
+
+        case AtomicGeometryPrimitive::Triangles:
+        {
+            require(
+                resource.type ==
+                    AtomicGeometryType::OrbitalSurface ||
+                resource.type ==
+                    AtomicGeometryType::TotalDensity,
+                "Invalid triangle mesh type"
+            );
+
+            require(
+                !vertices.empty() &&
+                !normals.empty() &&
+                !indices.empty(),
+                "Incomplete triangle mesh"
+            );
+
+            if (
+                resource.type ==
+                AtomicGeometryType::OrbitalSurface
+            )
+            {
+                require(
+                    phase.size() == vertices.size(),
+                    "Missing orbital surface phase"
+                );
+            }
+
+            break;
+        }
+    }
 }
+
+
+void AtomicCatalog::validateSpecies(
+    const AtomicSpecies& atom
+) const
+{
+    require(
+        atom.species_id > 0,
+        "Invalid species ID"
+    );
+
+    require(
+        !atom.name.empty() &&
+        !atom.symbol.empty(),
+        "Missing species identity"
+    );
+
+    require(
+        atom.protons > 0 &&
+        atom.neutrons >= 0 &&
+        atom.electrons >= 0,
+        "Invalid atomic composition"
+    );
+
+    require(
+        atom.neutrons <=
+            std::numeric_limits<int>::max() -
+            atom.protons,
+        "Mass number overflow"
+    );
+
+    require(
+        positive(atom.nuclear_radius),
+        "Invalid nuclear radius"
+    );
+
+    require(
+        positiveOptional(atom.atomic_radius) &&
+        positiveOptional(atom.covalent_radius) &&
+        positiveOptional(atom.vdw_radius),
+        "Invalid atomic radius"
+    );
+
+    if (!atom.isNeutral())
+    {
+        require(
+            !atom.covalent_radius &&
+            !atom.vdw_radius,
+            "Neutral radius assigned to ion"
+        );
+    }
+
+    std::set<std::tuple<int, int, int>>
+        orbitalIdentities;
+
+    long long totalElectrons = 0;
+
+    for (const auto& orbital : atom.orbitals)
+    {
+        require(
+            orbital.validQuantumNumbers(),
+            "Invalid orbital quantum numbers"
+        );
+
+        require(
+            !orbital.type.empty(),
+            "Missing orbital type"
+        );
+
+        require(
+            orbital.electrons >= 0 &&
+            orbital.electrons <= 2,
+            "Invalid orbital occupation"
+        );
+
+        require(
+            orbitalIdentities.emplace(
+                orbital.n,
+                orbital.l,
+                orbital.index
+            ).second,
+            "Duplicate orbital identity"
+        );
+
+        require(
+            positive(orbital.scale),
+            "Invalid orbital scale"
+        );
+
+        validateRadii(
+            orbital.radii
+        );
+
+        validateRotation(
+            orbital.rotation
+        );
+
+        requireGeometry(
+            orbital.surface_id,
+            AtomicGeometryType::OrbitalSurface
+        );
+
+        requireGeometry(
+            orbital.cloud_id,
+            AtomicGeometryType::OrbitalCloud
+        );
+
+        const auto& markers =
+            requireGeometry(
+                orbital.markers_id,
+                AtomicGeometryType::OrbitalMarkers
+            );
+
+        require(
+            markers.vertices.size() == 2,
+            "Invalid orbital markers"
+        );
+
+        totalElectrons +=
+            orbital.electrons;
+    }
+
+    require(
+        totalElectrons == atom.electrons,
+        "Atomic electron count mismatch"
+    );
+
+    std::vector<int> orbitalMembership(
+        atom.orbitals.size(),
+        0
+    );
+
+    std::set<std::pair<int, int>>
+        subshellIdentities;
+
+    for (const auto& subshell : atom.subshells)
+    {
+        require(
+            subshell.validQuantumNumbers(),
+            "Invalid subshell quantum numbers"
+        );
+
+        require(
+            subshell.type ==
+                AtomicNotation::subshellLabel(
+                    subshell.n,
+                    subshell.l
+                ),
+            "Invalid subshell label"
+        );
+
+        require(
+            subshellIdentities.emplace(
+                subshell.n,
+                subshell.l
+            ).second,
+            "Duplicate subshell identity"
+        );
+
+        require(
+            subshell.orbital_indices.size() ==
+                static_cast<std::size_t>(
+                    2 * subshell.l + 1
+                ),
+            "Invalid subshell degeneracy"
+        );
+
+        require(
+            subshell.electrons > 0 &&
+            subshell.electrons <=
+                subshell.capacity(),
+            "Invalid subshell occupation"
+        );
+
+        validateRadii(
+            subshell.radii
+        );
+
+        int occupation = 0;
+
+        for (
+            std::size_t index :
+            subshell.orbital_indices
+        )
+        {
+            require(
+                index < atom.orbitals.size(),
+                "Invalid orbital membership index"
+            );
+
+            const auto& orbital =
+                atom.orbitals[index];
+
+            require(
+                orbital.n == subshell.n &&
+                orbital.l == subshell.l,
+                "Incorrect subshell membership"
+            );
+
+            ++orbitalMembership[index];
+
+            occupation +=
+                orbital.electrons;
+        }
+
+        require(
+            occupation == subshell.electrons,
+            "Subshell electron count mismatch"
+        );
+    }
+
+    validateMembership(
+        orbitalMembership,
+        "Invalid orbital membership"
+    );
+
+    std::vector<int> subshellMembership(
+        atom.subshells.size(),
+        0
+    );
+
+    std::set<int> shellIdentities;
+
+    for (const auto& shell : atom.shells)
+    {
+        require(
+            shell.n > 0,
+            "Invalid shell quantum number"
+        );
+
+        require(
+            shellIdentities.insert(
+                shell.n
+            ).second,
+            "Duplicate shell identity"
+        );
+
+        require(
+            !shell.subshell_indices.empty(),
+            "Empty electronic shell"
+        );
+
+        require(
+            shell.electrons > 0,
+            "Invalid shell occupation"
+        );
+
+        validateRadii(
+            shell.radii
+        );
+
+        long long occupation = 0;
+
+        for (
+            std::size_t index :
+            shell.subshell_indices
+        )
+        {
+            require(
+                index < atom.subshells.size(),
+                "Invalid subshell membership index"
+            );
+
+            const auto& subshell =
+                atom.subshells[index];
+
+            require(
+                subshell.n == shell.n,
+                "Incorrect shell membership"
+            );
+
+            ++subshellMembership[index];
+
+            occupation +=
+                subshell.electrons;
+        }
+
+        require(
+            occupation == shell.electrons,
+            "Shell electron count mismatch"
+        );
+    }
+
+    validateMembership(
+        subshellMembership,
+        "Invalid subshell membership"
+    );
+
+    const auto& nucleus =
+        requireGeometry(
+            atom.nuclear_geometry_id,
+            AtomicGeometryType::NuclearMarkers
+        );
+
+    const auto& particles =
+        nucleus.parameters.particle_types;
+
+    const auto protonCount =
+        std::count(
+            particles.begin(),
+            particles.end(),
+            AtomicParticleType::Proton
+        );
+
+    const auto neutronCount =
+        std::count(
+            particles.begin(),
+            particles.end(),
+            AtomicParticleType::Neutron
+        );
+
+    require(
+        protonCount == atom.protons,
+        "Nuclear proton count mismatch"
+    );
+
+    require(
+        neutronCount == atom.neutrons,
+        "Nuclear neutron count mismatch"
+    );
+
+    if (atom.electrons > 0)
+    {
+        require(
+            atom.atomic_radius.has_value(),
+            "Missing electronic radius"
+        );
+
+        require(
+            atom.density_geometry_id.has_value(),
+            "Missing electronic density geometry"
+        );
+
+        requireGeometry(
+            *atom.density_geometry_id,
+            AtomicGeometryType::TotalDensity
+        );
+    }
+    else
+    {
+        require(
+            !atom.atomic_radius &&
+            !atom.density_geometry_id,
+            "Electronic data assigned to bare nucleus"
+        );
+
+        require(
+            atom.shells.empty() &&
+            atom.subshells.empty() &&
+            atom.orbitals.empty(),
+            "Electronic structure assigned to bare nucleus"
+        );
+    }
+}
+
+
+void AtomicCatalog::validateCatalog() const
+{
+    require(
+        !species.empty(),
+        "Empty species catalog"
+    );
+
+    require(
+        !geometryResources.empty(),
+        "Empty geometry catalog"
+    );
+
+    require(
+        speciesIndex.size() == species.size(),
+        "Invalid species index"
+    );
+
+    require(
+        geometryIndex.size() ==
+            geometryResources.size(),
+        "Invalid geometry index"
+    );
+
+    for (const auto& resource : geometryResources)
+    {
+        try
+        {
+            validateGeometry(resource);
+        }
+        catch (const std::exception& error)
+        {
+            throw std::runtime_error(
+                "Geometry " +
+                std::to_string(
+                    resource.geometry_id
+                ) +
+                " (" +
+                resource.name +
+                "): " +
+                error.what()
+            );
+        }
+    }
+
+    std::set<std::tuple<int, int, int>>
+        speciesIdentities;
+
+    std::unordered_set<std::string>
+        symbols;
+
+    for (const auto& atom : species)
+    {
+        try
+        {
+            validateSpecies(atom);
+
+            require(
+                speciesIdentities.emplace(
+                    atom.protons,
+                    atom.neutrons,
+                    atom.electrons
+                ).second,
+                "Duplicate atomic composition"
+            );
+
+            require(
+                symbols.insert(
+                    atom.symbol
+                ).second,
+                "Duplicate atomic symbol"
+            );
+        }
+        catch (const std::exception& error)
+        {
+            throw std::runtime_error(
+                "Species " +
+                std::to_string(
+                    atom.species_id
+                ) +
+                " (" +
+                atom.name +
+                "): " +
+                error.what()
+            );
+        }
+    }
+}
+
+
+bool AtomicCatalog::load(
+    const std::string& speciesPath
+)
+{
+    const std::filesystem::path path(
+        speciesPath
+    );
+
+    const auto geometryPath =
+        path.parent_path() /
+        "atomic_geometry.csv";
+
+    return load(
+        speciesPath,
+        geometryPath.string()
+    );
+}
+
+
+bool AtomicCatalog::load(
+    const std::string& speciesPath,
+    const std::string& geometryPath
+)
+{
+    try
+    {
+        AtomicCatalog loaded;
+
+        loaded.loadGeometryFile(
+            geometryPath
+        );
+
+        loaded.loadSpeciesFile(
+            speciesPath
+        );
+
+        loaded.validateCatalog();
+
+        species.swap(
+            loaded.species
+        );
+
+        geometryResources.swap(
+            loaded.geometryResources
+        );
+
+        speciesIndex.swap(
+            loaded.speciesIndex
+        );
+
+        geometryIndex.swap(
+            loaded.geometryIndex
+        );
+
+        return true;
+    }
+    catch (const std::exception& error)
+    {
+        std::cerr
+            << "\nAtomic catalog loading failed\n"
+            << "Species file: "
+            << speciesPath << '\n'
+            << "Geometry file: "
+            << geometryPath << '\n'
+            << "Reason: "
+            << error.what() << '\n';
+
+        return false;
+    }
+}
+
 
 const AtomicSpecies* AtomicCatalog::findById(
     int speciesId
-) const
+) const noexcept
 {
-    auto it = speciesIndex.find(speciesId);
+    const auto it =
+        speciesIndex.find(speciesId);
 
-    if (it == speciesIndex.end())
-        return nullptr;
-
-    return &species[it->second];
+    return it == speciesIndex.end()
+        ? nullptr
+        : &species[it->second];
 }
 
+
+const AtomicGeometryResource*
+AtomicCatalog::findGeometryById(
+    int geometryId
+) const noexcept
+{
+    const auto it =
+        geometryIndex.find(geometryId);
+
+    return it == geometryIndex.end()
+        ? nullptr
+        : &geometryResources[it->second];
+}
+
+
 const std::vector<AtomicSpecies>&
-AtomicCatalog::getSpecies() const
+AtomicCatalog::getSpecies() const noexcept
 {
     return species;
 }
 
-std::size_t AtomicCatalog::getSpeciesCount() const
+
+const std::vector<AtomicGeometryResource>&
+AtomicCatalog::getGeometryResources() const noexcept
+{
+    return geometryResources;
+}
+
+
+std::size_t AtomicCatalog::getSpeciesCount() const noexcept
 {
     return species.size();
 }
+
 
 std::size_t AtomicCatalog::getElementCount() const
 {
     std::unordered_set<int> elements;
 
     for (const auto& atom : species)
-        elements.insert(atom.atomic_number);
+    {
+        elements.insert(
+            atom.protons
+        );
+    }
 
     return elements.size();
 }
 
-bool AtomicCatalog::isEmpty() const
+
+std::size_t AtomicCatalog::getGeometryCount() const noexcept
+{
+    return geometryResources.size();
+}
+
+
+std::size_t AtomicCatalog::getVertexCount() const noexcept
+{
+    std::size_t count = 0;
+
+    for (const auto& resource : geometryResources)
+    {
+        count += resource.vertexCount();
+    }
+
+    return count;
+}
+
+
+std::size_t AtomicCatalog::getTriangleCount() const noexcept
+{
+    std::size_t count = 0;
+
+    for (const auto& resource : geometryResources)
+    {
+        count += resource.triangleCount();
+    }
+
+    return count;
+}
+
+
+bool AtomicCatalog::isEmpty() const noexcept
 {
     return species.empty();
 }
+
+
+void AtomicCatalog::clear() noexcept
+{
+    species.clear();
+
+    geometryResources.clear();
+
+    speciesIndex.clear();
+
+    geometryIndex.clear();
+}
+
 
 void AtomicCatalog::printSummary() const
 {
     std::size_t neutrals = 0;
     std::size_t cations = 0;
     std::size_t anions = 0;
+    std::size_t fullyIonized = 0;
 
+    std::size_t protons = 0;
+    std::size_t neutrons = 0;
     std::size_t electrons = 0;
+
     std::size_t shells = 0;
     std::size_t subshells = 0;
-
     std::size_t orbitals = 0;
+
     std::size_t occupiedOrbitals = 0;
-    std::size_t vacantOrbitals = 0;
+    std::size_t emptyOrbitals = 0;
 
-    std::size_t points = 0;
-    std::size_t surfaces = 0;
-    std::size_t vertices = 0;
-    std::size_t triangles = 0;
-
-    double maximumError = 0.0;
-
-    auto registerSurface =
-        [&](const Json& surface)
-        {
-            if (surface.is_null())
-                return;
-
-            ++surfaces;
-
-            vertices +=
-                surface.at("vertex_count").get<std::size_t>();
-
-            triangles +=
-                surface.at("triangle_count").get<std::size_t>();
-
-            maximumError = std::max(
-                maximumError,
-                surface.at("relative_integral_error").get<double>()
-            );
-        };
+    std::size_t vacancies = 0;
+    std::size_t unpairedElectrons = 0;
 
     for (const auto& atom : species)
     {
-        if (atom.charge == 0)
+        if (atom.isNeutral())
             ++neutrals;
-        else if (atom.charge > 0)
+        else if (atom.isCation())
             ++cations;
         else
             ++anions;
 
+        if (atom.isFullyIonized())
+            ++fullyIonized;
+
+        protons += atom.protons;
+        neutrons += atom.neutrons;
         electrons += atom.electrons;
-        shells += atom.shell_count;
-        subshells += atom.subshell_count;
 
-        for (const auto& orbital : atom.orbital_geometry)
-        {
-            ++orbitals;
+        shells += atom.shellCount();
+        subshells += atom.subshellCount();
+        orbitals += atom.orbitalCount();
 
-            if (orbital.at("occupied").get<bool>())
-                ++occupiedOrbitals;
-            else
-                ++vacantOrbitals;
+        occupiedOrbitals +=
+            atom.occupiedOrbitalCount();
 
-            points += orbital.at("probability_points").size();
+        emptyOrbitals +=
+            atom.emptyOrbitalCount();
 
-            registerSurface(orbital.at("surface"));
-        }
+        vacancies +=
+            atom.vacancyCount();
 
-        registerSurface(
-            atom.electronic_geometry.at("surface")
-        );
+        unpairedElectrons +=
+            atom.unpairedElectronCount();
+    }
+
+    std::map<std::string, std::size_t>
+        geometryTypes;
+
+    std::map<std::string, std::size_t>
+        geometryPrimitives;
+
+    for (const auto& resource : geometryResources)
+    {
+        ++geometryTypes[
+            geometryTypeName(resource.type)
+        ];
+
+        ++geometryPrimitives[
+            primitiveName(resource.primitive)
+        ];
     }
 
     std::cout
-        << "\n================================================\n"
-        << "             ATOMIC SPECIES CATALOG\n"
+        << "\n"
         << "================================================\n"
-        << "Species:             " << getSpeciesCount() << '\n'
-        << "Elements:            " << getElementCount() << '\n'
-        << "Columns:             " << COLUMN_COUNT << '\n'
-        << "Neutrals:            " << neutrals << '\n'
-        << "Cations:             " << cations << '\n'
-        << "Anions:              " << anions << '\n'
+        << "            ATOMIC GRAPHICS CATALOG\n"
+        << "================================================\n"
+        << "Species:              "
+        << getSpeciesCount() << '\n'
+        << "Elements:             "
+        << getElementCount() << '\n'
+        << "Species columns:      "
+        << SPECIES_COLUMN_COUNT << '\n'
+        << "Geometry columns:     "
+        << GEOMETRY_COLUMN_COUNT << '\n'
         << "------------------------------------------------\n"
-        << "Electrons:           " << electrons << '\n'
-        << "Shells:              " << shells << '\n'
-        << "Subshells:           " << subshells << '\n'
-        << "Spatial orbitals:    " << orbitals << '\n'
-        << "Occupied orbitals:   " << occupiedOrbitals << '\n'
-        << "Vacant orbitals:     " << vacantOrbitals << '\n'
-        << "Probability points:  " << points << '\n'
-        << "Isosurfaces:         " << surfaces << '\n'
-        << "Surface vertices:    " << vertices << '\n'
-        << "Surface triangles:   " << triangles << '\n'
-        << "Maximum error:       "
-        << std::fixed
-        << std::setprecision(4)
-        << maximumError * 100.0
-        << " %\n"
-        << "================================================\n\n"
-        << std::defaultfloat;
+        << "Neutrals:             "
+        << neutrals << '\n'
+        << "Cations:              "
+        << cations << '\n'
+        << "Anions:               "
+        << anions << '\n'
+        << "Fully ionized:        "
+        << fullyIonized << '\n'
+        << "------------------------------------------------\n"
+        << "Protons:              "
+        << protons << '\n'
+        << "Neutrons:             "
+        << neutrons << '\n'
+        << "Electrons:            "
+        << electrons << '\n'
+        << "------------------------------------------------\n"
+        << "Shells:               "
+        << shells << '\n'
+        << "Subshells:            "
+        << subshells << '\n'
+        << "Orbitals:             "
+        << orbitals << '\n'
+        << "Occupied orbitals:    "
+        << occupiedOrbitals << '\n'
+        << "Empty orbitals:       "
+        << emptyOrbitals << '\n'
+        << "Unpaired electrons:   "
+        << unpairedElectrons << '\n'
+        << "Vacancies:            "
+        << vacancies << '\n'
+        << "------------------------------------------------\n"
+        << "Geometry resources:   "
+        << getGeometryCount() << '\n'
+        << "Stored vertices:      "
+        << getVertexCount() << '\n'
+        << "Stored triangles:     "
+        << getTriangleCount() << '\n'
+        << "\nGEOMETRY TYPES\n";
+
+    for (const auto& entry : geometryTypes)
+    {
+        std::cout
+            << entry.first
+            << ": "
+            << entry.second
+            << '\n';
+    }
+
+    std::cout
+        << "\nGRAPHICS PRIMITIVES\n";
+
+    for (const auto& entry : geometryPrimitives)
+    {
+        std::cout
+            << entry.first
+            << ": "
+            << entry.second
+            << '\n';
+    }
+
+    std::cout
+        << "\nValidation: PASSED\n"
+        << "================================================\n\n";
 }

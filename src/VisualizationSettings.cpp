@@ -4,14 +4,15 @@
 #include <glad/glad.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <iomanip>
+#include <locale>
 #include <sstream>
 
 namespace
 {
-    constexpr Control modeControls[] =
-    {
+    constexpr std::array<Control, 6> modeControls{
         Control::VisualAtomicSphere,
         Control::VisualShells,
         Control::VisualSubshells,
@@ -20,8 +21,7 @@ namespace
         Control::VisualTotalDensity
     };
 
-    constexpr const char* modeLabels[] =
-    {
+    constexpr std::array<const char*, 6> modeLabels{
         "Atomic sphere",
         "Shells",
         "Subshells",
@@ -30,8 +30,7 @@ namespace
         "Total density"
     };
 
-    constexpr Control radiusControls[] =
-    {
+    constexpr std::array<Control, 6> radiusControls{
         Control::VisualRadiusMean,
         Control::VisualRadius90,
         Control::VisualRadius95,
@@ -40,60 +39,102 @@ namespace
         Control::VisualRadiusVanDerWaals
     };
 
-    constexpr const char* radiusLabels[] =
-    {
-        "Mean", "90%", "95%", "99%", "Covalent", "vdW"
+    constexpr std::array<const char*, 6> radiusLabels{
+        "Mean",
+        "90%",
+        "95%",
+        "99%",
+        "Covalent",
+        "vdW"
     };
 
-    constexpr Control switchControls[] =
-    {
+    constexpr std::array<Control, 4> switchControls{
         Control::VisualShowNucleus,
         Control::VisualShowElectronMarkers,
         Control::VisualShowVacantOrbitals,
         Control::VisualShowSelection
     };
 
-    constexpr const char* switchLabels[] =
-    {
+    constexpr std::array<const char*, 4> switchLabels{
         "Show nucleus",
         "Electron markers",
         "Vacant orbitals",
         "Show selection"
     };
 
-    constexpr Control decreaseControls[] =
-    {
+    constexpr std::array<Control, 4> decreaseControls{
         Control::VisualNuclearScaleDecrease,
         Control::VisualSurfaceOpacityDecrease,
         Control::VisualCloudOpacityDecrease,
         Control::VisualPointSizeDecrease
     };
 
-    constexpr Control increaseControls[] =
-    {
+    constexpr std::array<Control, 4> increaseControls{
         Control::VisualNuclearScaleIncrease,
         Control::VisualSurfaceOpacityIncrease,
         Control::VisualCloudOpacityIncrease,
         Control::VisualPointSizeIncrease
     };
 
-    constexpr const char* adjustmentLabels[] =
-    {
+    constexpr std::array<const char*, 4> adjustmentLabels{
         "Nuclear scale",
         "Surface opacity",
         "Cloud opacity",
         "Point size"
     };
 
-    std::string formatValue(float value, int precision)
+    constexpr std::array<float, 4> minimumValues{
+        1.0f,
+        0.05f,
+        0.01f,
+        1.0f
+    };
+
+    constexpr std::array<float, 4> maximumValues{
+        10000.0f,
+        1.0f,
+        1.0f,
+        10.0f
+    };
+
+    constexpr std::array<float, 4> adjustmentSteps{
+        0.0f,
+        0.05f,
+        0.01f,
+        0.5f
+    };
+
+    std::string formatValue(
+        float value,
+        int precision
+    )
     {
         std::ostringstream stream;
+
+        stream.imbue(std::locale::classic());
 
         stream << std::fixed
                << std::setprecision(precision)
                << value;
 
         return stream.str();
+    }
+
+    float sanitize(
+        float value,
+        float fallback,
+        float minimum,
+        float maximum
+    )
+    {
+        if (!std::isfinite(value))
+            return fallback;
+
+        return std::clamp(
+            value,
+            minimum,
+            maximum
+        );
     }
 
     float adjust(
@@ -103,20 +144,128 @@ namespace
         float maximum
     )
     {
+        const float rounded =
+            std::round((value + step) * 100.0f) /
+            100.0f;
+
         return std::clamp(
-            std::round((value + step) * 100.0f) / 100.0f,
+            rounded,
             minimum,
             maximum
         );
     }
+
+    bool isRadialMode(
+        AtomicRenderMode mode
+    ) noexcept
+    {
+        return mode == AtomicRenderMode::AtomicSphere ||
+               mode == AtomicRenderMode::Shells ||
+               mode == AtomicRenderMode::Subshells;
+    }
+
+    bool isOrbitalMode(
+        AtomicRenderMode mode
+    ) noexcept
+    {
+        return mode == AtomicRenderMode::Orbitals ||
+               mode == AtomicRenderMode::ProbabilityCloud;
+    }
+
+    bool supportsMarkers(
+        AtomicRenderMode mode
+    ) noexcept
+    {
+        return mode == AtomicRenderMode::Shells ||
+               mode == AtomicRenderMode::Subshells ||
+               isOrbitalMode(mode);
+    }
+}
+
+VisualizationSettings::VisualizationSettings()
+{
+    resetModeSettings();
 }
 
 int VisualizationSettings::getModeIndex(
     AtomicRenderMode mode
-)
+) noexcept
 {
     return std::clamp(
-        static_cast<int>(mode) - 1, 0, 5
+        static_cast<int>(mode) - 1,
+        0,
+        MODE_COUNT - 1
+    );
+}
+
+void VisualizationSettings::resetModeSettings()
+{
+    settings = AtomicRenderSettings{};
+
+    for (int i = 0; i < MODE_COUNT; ++i)
+    {
+        modeSettings[i] = AtomicRenderSettings{};
+
+        modeSettings[i].mode =
+            static_cast<AtomicRenderMode>(i + 1);
+    }
+
+    normalizeSettings();
+    saveModeSettings();
+}
+
+void VisualizationSettings::normalizeSettings()
+{
+    const AtomicRenderSettings defaults{};
+
+    const int mode = static_cast<int>(settings.mode);
+
+    if (mode < 1 || mode > MODE_COUNT)
+        settings.mode = defaults.mode;
+
+    const int radius =
+        static_cast<int>(settings.radiusMode);
+
+    if (radius < 0 || radius >= RADIUS_COUNT)
+    {
+        settings.radiusMode =
+            AtomicRadiusMode::Probability95;
+    }
+
+    if ((settings.mode == AtomicRenderMode::Shells ||
+         settings.mode == AtomicRenderMode::Subshells) &&
+        static_cast<int>(settings.radiusMode) > 3)
+    {
+        settings.radiusMode =
+            AtomicRadiusMode::Probability95;
+    }
+
+    settings.nuclearScale = sanitize(
+        settings.nuclearScale,
+        defaults.nuclearScale,
+        minimumValues[0],
+        maximumValues[0]
+    );
+
+    settings.surfaceOpacity = sanitize(
+        settings.surfaceOpacity,
+        defaults.surfaceOpacity,
+        minimumValues[1],
+        maximumValues[1]
+    );
+
+    settings.cloudOpacity = sanitize(
+        settings.cloudOpacity,
+        defaults.cloudOpacity,
+        minimumValues[2],
+        maximumValues[2]
+    );
+
+    settings.pointSize = sanitize(
+        settings.pointSize,
+        defaults.pointSize,
+        minimumValues[3],
+        maximumValues[3]
     );
 }
 
@@ -125,6 +274,8 @@ void VisualizationSettings::load(
 )
 {
     settings = value;
+
+    normalizeSettings();
     saveModeSettings();
 }
 
@@ -136,51 +287,55 @@ VisualizationSettings::getSettings() const
 
 void VisualizationSettings::saveModeSettings()
 {
-    modeSettings[getModeIndex(settings.mode)] = settings;
+    modeSettings[getModeIndex(settings.mode)] =
+        settings;
 }
 
 void VisualizationSettings::restoreModeSettings(
     AtomicRenderMode mode
 )
 {
+    if (settings.mode == mode)
+        return;
+
     saveModeSettings();
 
-    AtomicRenderSettings previous = settings;
+    const bool showNucleus = settings.showNucleus;
+    const bool showSelection = settings.showSelection;
+
+    const float nuclearScale = settings.nuclearScale;
 
     settings = modeSettings[getModeIndex(mode)];
 
     settings.mode = mode;
-    settings.showNucleus = previous.showNucleus;
-    settings.showSelection = previous.showSelection;
-    settings.nuclearScale = previous.nuclearScale;
 
-    if (
-        (mode == AtomicRenderMode::Shells ||
-         mode == AtomicRenderMode::Subshells) &&
-        static_cast<int>(settings.radiusMode) > 3
-    )
-    {
-        settings.radiusMode =
-            AtomicRadiusMode::Probability95;
-    }
+    settings.showNucleus = showNucleus;
+    settings.showSelection = showSelection;
+    settings.nuclearScale = nuclearScale;
 
+    normalizeSettings();
     saveModeSettings();
 }
 
-bool VisualizationSettings::isRadiusEnabled(int index) const
+bool VisualizationSettings::isRadiusEnabled(
+    int index
+) const
 {
-    if (index < 0 || index >= 6)
+    if (index < 0 || index >= RADIUS_COUNT)
+        return false;
+
+    if (!isRadialMode(settings.mode))
         return false;
 
     if (settings.mode == AtomicRenderMode::AtomicSphere)
         return true;
 
-    return index < 4 &&
-        (settings.mode == AtomicRenderMode::Shells ||
-         settings.mode == AtomicRenderMode::Subshells);
+    return index < 4;
 }
 
-bool VisualizationSettings::isSwitchEnabled(int index) const
+bool VisualizationSettings::isSwitchEnabled(
+    int index
+) const
 {
     switch (index)
     {
@@ -189,21 +344,19 @@ bool VisualizationSettings::isSwitchEnabled(int index) const
             return true;
 
         case 1:
-            return settings.mode == AtomicRenderMode::Shells ||
-                   settings.mode == AtomicRenderMode::Subshells ||
-                   settings.mode == AtomicRenderMode::Orbitals ||
-                   settings.mode == AtomicRenderMode::ProbabilityCloud;
+            return supportsMarkers(settings.mode);
 
         case 2:
-            return settings.mode == AtomicRenderMode::Orbitals ||
-                   settings.mode == AtomicRenderMode::ProbabilityCloud;
+            return isOrbitalMode(settings.mode);
 
         default:
             return false;
     }
 }
 
-bool VisualizationSettings::isAdjustmentEnabled(int index) const
+bool VisualizationSettings::isAdjustmentEnabled(
+    int index
+) const
 {
     switch (index)
     {
@@ -224,15 +377,26 @@ bool VisualizationSettings::isAdjustmentEnabled(int index) const
     }
 }
 
-bool VisualizationSettings::getSwitchValue(int index) const
+bool VisualizationSettings::getSwitchValue(
+    int index
+) const
 {
     switch (index)
     {
-        case 0: return settings.showNucleus;
-        case 1: return settings.showElectronMarkers;
-        case 2: return settings.showVacantOrbitals;
-        case 3: return settings.showSelection;
-        default: return false;
+        case 0:
+            return settings.showNucleus;
+
+        case 1:
+            return settings.showElectronMarkers;
+
+        case 2:
+            return settings.showVacantOrbitals;
+
+        case 3:
+            return settings.showSelection;
+
+        default:
+            return false;
     }
 }
 
@@ -243,23 +407,31 @@ std::string VisualizationSettings::getAdjustmentValue(
     switch (index)
     {
         case 0:
-            return formatValue(settings.nuclearScale, 0) + "x";
+            return formatValue(
+                settings.nuclearScale,
+                0
+            ) + "x";
 
         case 1:
             return formatValue(
-                settings.surfaceOpacity * 100.0f, 0
+                settings.surfaceOpacity * 100.0f,
+                0
             ) + "%";
 
         case 2:
             return formatValue(
-                settings.cloudOpacity * 100.0f, 0
+                settings.cloudOpacity * 100.0f,
+                0
             ) + "%";
 
         case 3:
-            return formatValue(settings.pointSize, 1) + " px";
+            return formatValue(
+                settings.pointSize,
+                1
+            ) + " px";
 
         default:
-            return "";
+            return {};
     }
 }
 
@@ -267,11 +439,11 @@ Rect VisualizationSettings::getSwitchRect(
     const Rect& bounds
 )
 {
-    return
-    {
+    return {
         bounds.x + bounds.width - 44,
         bounds.centerY() - 11,
-        44, 22
+        44,
+        22
     };
 }
 
@@ -280,18 +452,19 @@ Rect VisualizationSettings::getAdjustmentRect(
     bool increase
 )
 {
-    return
-    {
-        bounds.x + bounds.width - (increase ? 24 : 116),
+    return {
+        bounds.x + bounds.width -
+            (increase ? 24 : 116),
         bounds.centerY() - 12,
-        24, 24
+        24,
+        24
     };
 }
 
 bool VisualizationSettings::isVisible(
     const Rect& bounds,
     const Rect& control
-)
+) noexcept
 {
     return control.width > 0 &&
            control.height > 0 &&
@@ -310,17 +483,20 @@ VisualizationSettings::buildLayout(
 {
     std::vector<Item> items;
 
+    items.reserve(32);
+
     constexpr int margin = 16;
     constexpr int gap = 6;
 
-    int left = bounds.x + margin;
-    int width = bounds.width - margin * 2;
+    const int left = bounds.x + margin;
+    const int width = bounds.width - margin * 2;
+
     int cursor = bounds.y + bounds.height - 36;
 
-    if (width <= 0)
+    if (width < 150)
         return items;
 
-    auto row = [&](
+    const auto row = [&](
         ItemType type,
         int height,
         int index,
@@ -330,78 +506,115 @@ VisualizationSettings::buildLayout(
     {
         cursor -= height;
 
-        items.push_back(
-            {type, {left, cursor, width, height}, index, label}
-        );
+        items.push_back({
+            type,
+            {left, cursor, width, height},
+            index,
+            label
+        });
 
         cursor -= spacing;
     };
 
-    auto grid = [&](
+    const auto grid = [&](
         ItemType type,
         int count,
         int height,
         const char* const* labels
     )
     {
-        int size = (width - gap * 2) / 3;
+        const int cellWidth =
+            (width - gap * 2) / 3;
+
+        if (cellWidth <= 0 || height <= 0)
+            return;
 
         for (int i = 0; i < count; ++i)
         {
             if (i % 3 == 0)
                 cursor -= height;
 
-            items.push_back(
+            items.push_back({
+                type,
                 {
-                    type,
-                    {
-                        left + (i % 3) * (size + gap),
-                        cursor,
-                        size,
-                        height
-                    },
-                    i,
-                    labels[i]
-                }
-            );
+                    left + (i % 3) *
+                        (cellWidth + gap),
+                    cursor,
+                    cellWidth,
+                    height
+                },
+                i,
+                labels[i]
+            });
 
             if (i % 3 == 2 || i == count - 1)
                 cursor -= gap;
         }
     };
 
-    row(ItemType::Heading, 26, 1, "Atomic visualization", 8);
-    row(ItemType::Heading, 20, 0, "Representation", 6);
+    row(
+        ItemType::Heading,
+        26,
+        1,
+        "Atomic visualization",
+        8
+    );
+
+    row(
+        ItemType::Heading,
+        20,
+        0,
+        "Representation",
+        6
+    );
 
     grid(
         ItemType::Mode,
-        6,
+        MODE_COUNT,
         (width - gap * 2) / 3,
-        modeLabels
+        modeLabels.data()
     );
 
     cursor -= 6;
 
-    row(ItemType::Separator, 1, 0, "", 10);
+    row(
+        ItemType::Separator,
+        1,
+        0,
+        "",
+        10
+    );
 
     row(
         ItemType::Heading,
         22,
         0,
-        std::string(modeLabels[getModeIndex(settings.mode)]) +
-            " settings",
+        std::string(
+            modeLabels[getModeIndex(settings.mode)]
+        ) + " settings",
         8
     );
 
     if (isRadiusEnabled(0))
     {
-        row(ItemType::Description, 18, 0, "Radius definition", 5);
+        row(
+            ItemType::Description,
+            18,
+            0,
+            "Radius definition",
+            5
+        );
+
+        const int count =
+            settings.mode == AtomicRenderMode::AtomicSphere
+                ? RADIUS_COUNT
+                : 4;
 
         grid(
             ItemType::Radius,
-            settings.mode == AtomicRenderMode::AtomicSphere ? 6 : 4,
+            count,
             26,
-            radiusLabels
+            radiusLabels.data()
         );
     }
 
@@ -410,38 +623,101 @@ VisualizationSettings::buildLayout(
     {
         row(
             ItemType::Description,
-            20, 0,
-            "Isosurface containment: 90%",
+            20,
+            0,
+            "Isosurface target: 90%",
             6
         );
     }
 
-    for (int i = 1; i < 4; ++i)
+    if (settings.mode ==
+        AtomicRenderMode::ProbabilityCloud)
+    {
+        row(
+            ItemType::Description,
+            20,
+            0,
+            "Cloud containment: 99%",
+            6
+        );
+    }
+
+    for (int i = 1; i < ADJUSTMENT_COUNT; ++i)
     {
         if (isAdjustmentEnabled(i))
-            row(ItemType::Adjustment, 26, i, adjustmentLabels[i]);
+        {
+            row(
+                ItemType::Adjustment,
+                26,
+                i,
+                adjustmentLabels[i]
+            );
+        }
     }
 
     for (int i = 1; i <= 2; ++i)
     {
         if (isSwitchEnabled(i))
-            row(ItemType::Switch, 26, i, switchLabels[i]);
+        {
+            row(
+                ItemType::Switch,
+                26,
+                i,
+                switchLabels[i]
+            );
+        }
     }
 
     cursor -= 6;
 
-    row(ItemType::Separator, 1, 0, "", 10);
-    row(ItemType::Heading, 22, 0, "General settings", 6);
-    row(ItemType::Switch, 26, 0, switchLabels[0]);
+    row(
+        ItemType::Separator,
+        1,
+        0,
+        "",
+        10
+    );
+
+    row(
+        ItemType::Heading,
+        22,
+        0,
+        "General settings",
+        6
+    );
+
+    row(
+        ItemType::Switch,
+        26,
+        0,
+        switchLabels[0]
+    );
 
     if (isAdjustmentEnabled(0))
-        row(ItemType::Adjustment, 26, 0, adjustmentLabels[0]);
+    {
+        row(
+            ItemType::Adjustment,
+            26,
+            0,
+            adjustmentLabels[0]
+        );
+    }
 
-    row(ItemType::Switch, 26, 3, switchLabels[3]);
+    row(
+        ItemType::Switch,
+        26,
+        3,
+        switchLabels[3]
+    );
 
     cursor -= 8;
 
-    row(ItemType::Reset, 28, 0, "Reset visualization");
+    row(
+        ItemType::Reset,
+        28,
+        0,
+        "Reset visualization"
+    );
 
     return items;
 }
@@ -452,7 +728,10 @@ Control VisualizationSettings::detectControl(
     double mouseY
 ) const
 {
-    auto contains = [&](const Rect& rect)
+    if (!bounds.contains(mouseX, mouseY))
+        return Control::None;
+
+    const auto contains = [&](const Rect& rect)
     {
         return isVisible(bounds, rect) &&
                rect.contains(mouseX, mouseY);
@@ -463,29 +742,39 @@ Control VisualizationSettings::detectControl(
         if (!isVisible(bounds, item.bounds))
             continue;
 
+        const int i = item.index;
+
         switch (item.type)
         {
             case ItemType::Mode:
                 if (contains(item.bounds))
-                    return modeControls[item.index];
+                    return modeControls[i];
                 break;
 
             case ItemType::Radius:
                 if (contains(item.bounds))
-                    return radiusControls[item.index];
+                    return radiusControls[i];
                 break;
 
             case ItemType::Switch:
                 if (contains(getSwitchRect(item.bounds)))
-                    return switchControls[item.index];
+                    return switchControls[i];
                 break;
 
             case ItemType::Adjustment:
-                if (contains(getAdjustmentRect(item.bounds, false)))
-                    return decreaseControls[item.index];
+                if (contains(
+                    getAdjustmentRect(item.bounds, false)
+                ))
+                {
+                    return decreaseControls[i];
+                }
 
-                if (contains(getAdjustmentRect(item.bounds, true)))
-                    return increaseControls[item.index];
+                if (contains(
+                    getAdjustmentRect(item.bounds, true)
+                ))
+                {
+                    return increaseControls[i];
+                }
                 break;
 
             case ItemType::Reset:
@@ -501,9 +790,11 @@ Control VisualizationSettings::detectControl(
     return Control::None;
 }
 
-bool VisualizationSettings::activate(Control control)
+bool VisualizationSettings::activate(
+    Control control
+)
 {
-    for (int i = 0; i < 6; ++i)
+    for (int i = 0; i < MODE_COUNT; ++i)
     {
         if (control == modeControls[i])
         {
@@ -513,57 +804,60 @@ bool VisualizationSettings::activate(Control control)
 
             return true;
         }
-
-        if (control == radiusControls[i])
-        {
-            if (!isRadiusEnabled(i))
-                return false;
-
-            settings.radiusMode =
-                static_cast<AtomicRadiusMode>(i);
-
-            saveModeSettings();
-
-            return true;
-        }
     }
 
-    bool* switches[] =
+    for (int i = 0; i < RADIUS_COUNT; ++i)
     {
+        if (control != radiusControls[i])
+            continue;
+
+        if (!isRadiusEnabled(i))
+            return false;
+
+        settings.radiusMode =
+            static_cast<AtomicRadiusMode>(i);
+
+        saveModeSettings();
+
+        return true;
+    }
+
+    const std::array<bool*, SWITCH_COUNT> switches{
         &settings.showNucleus,
         &settings.showElectronMarkers,
         &settings.showVacantOrbitals,
         &settings.showSelection
     };
 
-    float* values[] =
+    for (int i = 0; i < SWITCH_COUNT; ++i)
     {
+        if (control != switchControls[i])
+            continue;
+
+        if (!isSwitchEnabled(i))
+            return false;
+
+        *switches[i] = !*switches[i];
+
+        saveModeSettings();
+
+        return true;
+    }
+
+    const std::array<float*, ADJUSTMENT_COUNT> values{
         &settings.nuclearScale,
         &settings.surfaceOpacity,
         &settings.cloudOpacity,
         &settings.pointSize
     };
 
-    constexpr float steps[] = {0.0f, 0.05f, 0.01f, 0.5f};
-    constexpr float minimum[] = {1.0f, 0.05f, 0.01f, 1.0f};
-    constexpr float maximum[] = {10000.0f, 1.0f, 1.0f, 10.0f};
-
-    for (int i = 0; i < 4; ++i)
+    for (int i = 0; i < ADJUSTMENT_COUNT; ++i)
     {
-        if (control == switchControls[i])
-        {
-            if (!isSwitchEnabled(i))
-                return false;
+        const bool increase =
+            control == increaseControls[i];
 
-            *switches[i] = !*switches[i];
-
-            saveModeSettings();
-
-            return true;
-        }
-
-        bool increase = control == increaseControls[i];
-        bool decrease = control == decreaseControls[i];
+        const bool decrease =
+            control == decreaseControls[i];
 
         if (!increase && !decrease)
             continue;
@@ -574,18 +868,23 @@ bool VisualizationSettings::activate(Control control)
         if (i == 0)
         {
             *values[i] = std::clamp(
-                *values[i] * (increase ? 10.0f : 0.1f),
-                minimum[i],
-                maximum[i]
+                *values[i] *
+                    (increase ? 10.0f : 0.1f),
+                minimumValues[i],
+                maximumValues[i]
             );
         }
         else
         {
+            const float step = increase
+                ? adjustmentSteps[i]
+                : -adjustmentSteps[i];
+
             *values[i] = adjust(
                 *values[i],
-                increase ? steps[i] : -steps[i],
-                minimum[i],
-                maximum[i]
+                step,
+                minimumValues[i],
+                maximumValues[i]
             );
         }
 
@@ -596,11 +895,7 @@ bool VisualizationSettings::activate(Control control)
 
     if (control == Control::VisualReset)
     {
-        settings = AtomicRenderSettings{};
-
-        modeSettings.fill(AtomicRenderSettings{});
-
-        saveModeSettings();
+        resetModeSettings();
 
         return true;
     }
@@ -616,13 +911,13 @@ void VisualizationSettings::render(
     int framebufferHeight
 ) const
 {
-    auto drawText = [&](
-        const std::string& value,
-        float x,
-        float y,
-        float size,
-        float brightness = 0.85f
-    )
+    if (bounds.width <= 0 ||
+        bounds.height <= 32)
+    {
+        return;
+    }
+
+    const auto restoreScissor = [&]()
     {
         glScissor(
             bounds.x,
@@ -630,9 +925,23 @@ void VisualizationSettings::render(
             bounds.width,
             std::max(0, bounds.height - 32)
         );
+    };
+
+    const auto drawText = [&](
+        const std::string& value,
+        float x,
+        float y,
+        float size,
+        float brightness = 0.85f
+    )
+    {
+        restoreScissor();
 
         text.render(
-            value, x, y, size,
+            value,
+            x,
+            y,
+            size,
             framebufferWidth,
             framebufferHeight,
             brightness,
@@ -641,7 +950,7 @@ void VisualizationSettings::render(
         );
     };
 
-    auto centered = [&](
+    const auto centered = [&](
         const Rect& rect,
         const std::string& value,
         float size,
@@ -649,30 +958,39 @@ void VisualizationSettings::render(
         float brightness = 0.90f
     )
     {
-        float measured = text.measure(value, size);
+        if (rect.width <= 8 || size <= 0.0f)
+            return;
 
-        if (measured > rect.width - 8)
-            size *= (rect.width - 8) / measured;
+        const float measured =
+            text.measure(value, size);
+
+        const float available =
+            static_cast<float>(rect.width - 8);
+
+        if (measured > available && measured > 0.0f)
+            size *= available / measured;
 
         drawText(
             value,
-            rect.centerX() - text.measure(value, size) * 0.5f,
+            rect.centerX() -
+                text.measure(value, size) * 0.5f,
             y,
             size,
             brightness
         );
     };
 
-    auto background = [&](
+    const auto background = [&](
         const Rect& rect,
         Control control,
         bool selected
     )
     {
-        float shade =
+        const float shade =
             controls.pressed == control ? 0.36f :
             controls.hovered == control ? 0.27f :
-            selected ? 0.23f : 0.17f;
+            selected ? 0.23f :
+            0.17f;
 
         Panel::renderRectangle(
             rect,
@@ -681,31 +999,75 @@ void VisualizationSettings::render(
             selected ? 0.85f : 0.30f
         );
 
-        int border = selected ? 2 : 1;
+        const int border = selected ? 2 : 1;
+
+        const Rect interior{
+            rect.x + border,
+            rect.y + border,
+            rect.width - border * 2,
+            rect.height - border * 2
+        };
+
+        if (interior.width <= 0 ||
+            interior.height <= 0)
+        {
+            return;
+        }
 
         Panel::renderRectangle(
-            {
-                rect.x + border,
-                rect.y + border,
-                rect.width - 2 * border,
-                rect.height - 2 * border
-            },
-            shade, shade, shade
+            interior,
+            shade,
+            shade,
+            shade
         );
     };
 
-    auto button = [&](
+    const auto button = [&](
         const Rect& rect,
         Control control,
         const std::string& label,
         bool selected = false
     )
     {
-        background(rect, control, selected);
+        background(
+            rect,
+            control,
+            selected
+        );
 
         centered(
-            rect, label, 17.0f,
+            rect,
+            label,
+            17.0f,
             rect.centerY() - 8.0f
+        );
+    };
+
+    const auto fittedLabel = [&](
+        const std::string& label,
+        float x,
+        float y,
+        float size,
+        float availableWidth
+    )
+    {
+        if (availableWidth <= 0.0f)
+            return;
+
+        const float measured =
+            text.measure(label, size);
+
+        if (measured > availableWidth &&
+            measured > 0.0f)
+        {
+            size *= availableWidth / measured;
+        }
+
+        drawText(
+            label,
+            x,
+            y,
+            size
         );
     };
 
@@ -716,21 +1078,25 @@ void VisualizationSettings::render(
         if (!isVisible(bounds, rect))
             continue;
 
-        int i = item.index;
+        const int i = item.index;
 
         switch (item.type)
         {
             case ItemType::Heading:
-                drawText(
+            {
+                fittedLabel(
                     item.label,
-                    rect.x,
+                    static_cast<float>(rect.x),
                     rect.y + 1.0f,
                     i == 1 ? 25.0f : 21.0f,
-                    0.95f
+                    static_cast<float>(rect.width)
                 );
+
                 break;
+            }
 
             case ItemType::Description:
+            {
                 drawText(
                     item.label,
                     rect.x,
@@ -738,21 +1104,37 @@ void VisualizationSettings::render(
                     17.0f,
                     0.65f
                 );
+
                 break;
+            }
 
             case ItemType::Separator:
+            {
                 Panel::renderRectangle(
-                    rect, 0.28f, 0.28f, 0.28f
+                    rect,
+                    0.28f,
+                    0.28f,
+                    0.28f
                 );
+
                 break;
+            }
 
             case ItemType::Mode:
             {
-                bool selected = getModeIndex(settings.mode) == i;
+                const bool selected =
+                    getModeIndex(settings.mode) == i;
 
-                background(rect, modeControls[i], selected);
+                background(
+                    rect,
+                    modeControls[i],
+                    selected
+                );
 
-                VisualizationIcons::render(rect, i);
+                VisualizationIcons::render(
+                    rect,
+                    i
+                );
 
                 centered(
                     rect,
@@ -766,47 +1148,75 @@ void VisualizationSettings::render(
             }
 
             case ItemType::Radius:
+            {
                 button(
                     rect,
                     radiusControls[i],
                     item.label,
-                    static_cast<int>(settings.radiusMode) == i
+                    static_cast<int>(
+                        settings.radiusMode
+                    ) == i
                 );
+
                 break;
+            }
 
             case ItemType::Switch:
-                drawText(
+            {
+                const Rect switchRect =
+                    getSwitchRect(rect);
+
+                fittedLabel(
                     item.label,
-                    rect.x,
+                    static_cast<float>(rect.x),
                     rect.centerY() - 8.0f,
-                    18.0f
+                    18.0f,
+                    static_cast<float>(
+                        switchRect.x - rect.x - 8
+                    )
                 );
 
                 Panel::renderSwitch(
-                    getSwitchRect(rect),
+                    switchRect,
                     switchControls[i],
                     controls,
                     getSwitchValue(i)
                 );
+
                 break;
+            }
 
             case ItemType::Adjustment:
             {
-                Rect minus = getAdjustmentRect(rect, false);
-                Rect plus = getAdjustmentRect(rect, true);
+                const Rect minus =
+                    getAdjustmentRect(rect, false);
 
-                drawText(
+                const Rect plus =
+                    getAdjustmentRect(rect, true);
+
+                fittedLabel(
                     item.label,
-                    rect.x,
+                    static_cast<float>(rect.x),
                     rect.centerY() - 8.0f,
-                    18.0f
+                    18.0f,
+                    static_cast<float>(
+                        minus.x - rect.x - 8
+                    )
                 );
 
-                button(minus, decreaseControls[i], "-");
-                button(plus, increaseControls[i], "+");
+                button(
+                    minus,
+                    decreaseControls[i],
+                    "-"
+                );
 
-                Rect valueRect =
-                {
+                button(
+                    plus,
+                    increaseControls[i],
+                    "+"
+                );
+
+                const Rect valueRect{
                     minus.x + minus.width,
                     rect.y,
                     plus.x - minus.x - minus.width,
@@ -824,12 +1234,17 @@ void VisualizationSettings::render(
             }
 
             case ItemType::Reset:
+            {
                 button(
                     rect,
                     Control::VisualReset,
                     item.label
                 );
+
                 break;
+            }
         }
     }
+
+    restoreScissor();
 }

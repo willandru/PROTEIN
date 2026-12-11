@@ -7,16 +7,32 @@
 #include "AtomicScene.h"
 #include "AtomRenderer.h"
 
+#include <glm/glm.hpp>
+
+#include <cstddef>
+#include <cstdint>
+#include <string>
+
 class MainPanel
 {
 public:
-    explicit MainPanel(const AtomicCatalog& catalog);
+    explicit MainPanel(
+        const AtomicCatalog& catalog
+    );
 
-    bool initialize();
+    bool initialize(
+        const std::string& geometryPath =
+            "py/data/atomic_geometry.bin"
+    );
 
-    void render(const Rect& bounds) const;
+    void render(
+        const Rect& bounds
+    ) const;
 
-    void rotateCamera(double deltaX, double deltaY);
+    void rotateCamera(
+        double deltaX,
+        double deltaY
+    );
 
     void panCamera(
         double deltaX,
@@ -24,7 +40,9 @@ public:
         int viewportHeight
     );
 
-    void zoomCamera(double offset);
+    void zoomCamera(
+        double offset
+    );
 
     void resetCamera();
 
@@ -74,13 +92,23 @@ private:
     Camera camera;
 
     Grid grid;
+
     GridRenderer gridRenderer;
+
     GridVisibility gridVisibility;
 
     AtomicScene atomicScene;
+
     AtomRenderer atomRenderer;
+
+    bool initialized = false;
 
     bool isInsideGrid(
         const glm::dvec3& position
     ) const;
+
+    static bool isInsideDimensions(
+        const glm::dvec3& position,
+        const GridDimensions& dimensions
+    ) noexcept;
 };

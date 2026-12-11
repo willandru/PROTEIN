@@ -1,81 +1,94 @@
 #pragma once
 
-#include "AtomicSpecies.h"
+#include "AtomicCatalog.h"
 
 #include <glm/glm.hpp>
 
+#include <cstddef>
 #include <vector>
-#include <string>
-#include <cstdint>
 
-struct GeometryMesh
-{
-    std::vector<glm::vec3> vertices;
-    std::vector<glm::vec3> normals;
-
-    std::vector<std::uint32_t> indices;
-    std::vector<int> phase;
-};
 
 struct Orbital
 {
     int n = 0;
     int l = 0;
     int index = 0;
-
     int electrons = 0;
 
-    int spinUp = 0;
-    int spinDown = 0;
+    float scale = 1.0f;
 
-    bool occupied = false;
+    glm::mat3 orientation{1.0f};
 
-    float effectiveCharge = 0.0f;
+    const AtomicOrbital* data = nullptr;
 
-    float radius = 0.0f;
-    float meanRadius = 0.0f;
+    const AtomicGeometryResource* surface = nullptr;
+    const AtomicGeometryResource* cloud = nullptr;
+    const AtomicGeometryResource* markers = nullptr;
 
-    float radius90 = 0.0f;
-    float radius95 = 0.0f;
-    float radius99 = 0.0f;
+    bool occupied() const noexcept
+    {
+        return electrons > 0;
+    }
 
-    double densityThreshold = 0.0;
-    double targetProbability = 0.0;
-    double integrationError = 0.0;
+    int vacancyCount() const noexcept
+    {
+        return 2 - electrons;
+    }
 
-    std::string name;
+    glm::mat4 modelMatrix(
+        const glm::vec3& center
+    ) const noexcept;
 
-    std::vector<glm::vec3> cloud;
-
-    std::vector<glm::vec3> electronPositions;
-    std::vector<glm::vec3> vacancyPositions;
-
-    GeometryMesh surface;
+    glm::vec3 markerPosition(
+        std::size_t slot
+    ) const;
 };
+
 
 class OrbitalGeometry
 {
 public:
-    static std::vector<Orbital> generate(
+    bool initialize(
+        const AtomicCatalog& catalog
+    ) noexcept;
+
+    void clear() noexcept;
+
+    bool isEmpty() const noexcept;
+
+    std::size_t getResourceCount() const noexcept;
+
+    const AtomicGeometryResource* find(
+        int geometryId
+    ) const noexcept;
+
+    const AtomicGeometryResource* getUnitSphere()
+        const noexcept;
+
+    bool supports(
         const AtomicSpecies& species
-    );
+    ) const noexcept;
 
-    static GeometryMesh readMesh(
-        const nlohmann::json& geometry
-    );
+    std::vector<Orbital> generate(
+        const AtomicSpecies& species
+    ) const;
 
-    static std::vector<glm::vec3> readCoordinates(
-        const nlohmann::json& coordinates
-    );
+    static glm::mat3 toMatrix(
+        const AtomicRotation& rotation
+    ) noexcept;
+
+    static glm::vec3 toVector(
+        const AtomicVector& vector
+    ) noexcept;
+
+    static glm::mat4 makeTransform(
+        const glm::vec3& center,
+        const glm::mat3& rotation,
+        float scale
+    ) noexcept;
 
 private:
-    static glm::vec3 readCoordinate(
-        const nlohmann::json& coordinate
-    );
+    const AtomicCatalog* catalog = nullptr;
 
-    static float readEffectiveCharge(
-        const AtomicSpecies& species,
-        int n,
-        int l
-    );
+    const AtomicGeometryResource* unitSphere = nullptr;
 };

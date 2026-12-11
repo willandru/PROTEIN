@@ -12,6 +12,9 @@
 #include "TextRenderer.h"
 #include "AtomicCatalog.h"
 
+#include <cstdint>
+#include <string>
+
 struct GLFWwindow;
 struct GLFWcursor;
 
@@ -28,7 +31,10 @@ public:
     Interface(const Interface&) = delete;
     Interface& operator=(const Interface&) = delete;
 
-    bool initialize();
+    bool initialize(
+        const std::string& geometryPath =
+            "py/data/atomic_geometry.bin"
+    );
 
     bool isValidFramebuffer(
         int width,
@@ -84,6 +90,8 @@ private:
 
     MouseInteraction interaction =
         MouseInteraction::None;
+
+    bool initialized = false;
 
     bool previousLeftPressed = false;
     bool previousMiddlePressed = false;

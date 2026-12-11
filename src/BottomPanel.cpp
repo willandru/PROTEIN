@@ -6,6 +6,7 @@
 #include <iomanip>
 #include <sstream>
 #include <array>
+#include <string>
 
 namespace
 {
@@ -193,7 +194,12 @@ void BottomPanel::render(
     int framebufferHeight
 ) const
 {
-    Panel::renderRectangle(bounds, 0.10f, 0.10f, 0.10f);
+    Panel::renderRectangle(
+        bounds,
+        0.10f,
+        0.10f,
+        0.10f
+    );
 
     Panel::renderToggleButton(
         getToggleRect(bounds),
@@ -216,12 +222,23 @@ void BottomPanel::render(
         float b = 0.85f
     )
     {
-        glScissor(clip.x, clip.y, clip.width, clip.height);
+        glScissor(
+            clip.x,
+            clip.y,
+            clip.width,
+            clip.height
+        );
 
         text.render(
-            value, x, y, size,
-            framebufferWidth, framebufferHeight,
-            r, g, b
+            value,
+            x,
+            y,
+            size,
+            framebufferWidth,
+            framebufferHeight,
+            r,
+            g,
+            b
         );
     };
 
@@ -268,14 +285,31 @@ void BottomPanel::render(
 
     const std::array<std::string, 10> headers =
     {
-        "ID", "Species", "Name", "P", "N", "E",
-        "Charge", "X (A)", "Y (A)", "Z (A)"
+        "ID",
+        "Species",
+        "Name",
+        "P",
+        "N",
+        "E",
+        "Charge",
+        "X (A)",
+        "Y (A)",
+        "Z (A)"
     };
 
     const std::array<float, 11> fractions =
     {
-        0.0f, 0.06f, 0.14f, 0.36f, 0.41f,
-        0.46f, 0.51f, 0.58f, 0.72f, 0.86f, 1.0f
+        0.0f,
+        0.06f,
+        0.14f,
+        0.36f,
+        0.41f,
+        0.46f,
+        0.51f,
+        0.58f,
+        0.72f,
+        0.86f,
+        1.0f
     };
 
     int usableWidth = bounds.width - 16;
@@ -283,19 +317,33 @@ void BottomPanel::render(
     auto cell = [&](int column, int y, int height)
     {
         int left = bounds.x + 8 +
-            static_cast<int>(usableWidth * fractions[column]);
+            static_cast<int>(
+                usableWidth * fractions[column]
+            );
 
         int right = bounds.x + 8 +
-            static_cast<int>(usableWidth * fractions[column + 1]);
+            static_cast<int>(
+                usableWidth * fractions[column + 1]
+            );
 
-        return Rect{left, y, right - left, height};
+        return Rect{
+            left,
+            y,
+            right - left,
+            height
+        };
     };
 
     for (int i = 0; i < 10; ++i)
     {
         Rect rect = cell(i, top - 60, 25);
 
-        Panel::renderRectangle(rect, 0.18f, 0.18f, 0.18f);
+        Panel::renderRectangle(
+            rect,
+            0.18f,
+            0.18f,
+            0.18f
+        );
 
         draw(
             headers[i],
@@ -331,7 +379,10 @@ void BottomPanel::render(
         if (selected)
         {
             Panel::renderRectangle(
-                rowRect, 0.30f, 0.26f, 0.13f
+                rowRect,
+                0.30f,
+                0.26f,
+                0.13f
             );
         }
         else
@@ -339,7 +390,10 @@ void BottomPanel::render(
             float background = row % 2 ? 0.14f : 0.12f;
 
             Panel::renderRectangle(
-                rowRect, background, background, background
+                rowRect,
+                background,
+                background,
+                background
             );
         }
 
@@ -347,11 +401,11 @@ void BottomPanel::render(
         {
             std::to_string(instance.instance_id),
             std::to_string(instance.species_id),
-            species->common_name,
+            species->name,
             std::to_string(species->protons),
             std::to_string(species->neutrons),
             std::to_string(species->electrons),
-            std::to_string(species->charge),
+            std::to_string(species->charge()),
             formatCoordinate(instance.position.x),
             formatCoordinate(instance.position.y),
             formatCoordinate(instance.position.z)
