@@ -17,12 +17,9 @@ public:
 
     void load(const AtomicRenderSettings& value);
 
-    const AtomicRenderSettings& getSettings()
-        const noexcept;
+    const AtomicRenderSettings& getSettings() const noexcept;
 
-    void setSpecies(
-        const AtomicSpecies* value
-    ) noexcept;
+    void setSpecies(const AtomicSpecies* value) noexcept;
 
     Control detectControl(
         const Rect& bounds,
@@ -36,10 +33,7 @@ public:
         Control control
     ) noexcept;
 
-    void scroll(
-        double offset,
-        const Rect& bounds
-    );
+    void scroll(double offset, const Rect& bounds);
 
     void resetScroll() noexcept;
 
@@ -58,6 +52,7 @@ private:
     static constexpr int GAP = 6;
     static constexpr int ROW_HEIGHT = 28;
     static constexpr int CARD_HEIGHT = 88;
+    static constexpr int DENSITY_CARD_HEIGHT = 72;
     static constexpr int SCROLL_STEP = 36;
 
     static constexpr int CONTROL_BASE = 10000;
@@ -85,14 +80,15 @@ private:
         Switch,
         Value,
         Color,
-        Orbital
+        Orbital,
+        DensityRepresentation
     };
 
     struct Item
     {
         ItemType type = ItemType::Description;
 
-        Rect bounds;
+        Rect bounds{};
 
         Control control = Control::None;
 
@@ -110,13 +106,12 @@ private:
 
     struct Layout
     {
-        Rect viewport;
+        Rect viewport{};
 
         std::vector<Item> items;
 
         int contentHeight = 0;
         int maximumScroll = 0;
-
         int nextControl = CONTROL_BASE;
     };
 
@@ -126,11 +121,27 @@ private:
 
     int scrollOffset = 0;
 
-    mutable Rect lastBounds;
+    mutable Rect lastBounds{};
+    mutable Rect cachedBounds{};
+
+    mutable Layout cachedLayout;
+
+    mutable bool layoutDirty = true;
+
+    void invalidateLayout() noexcept;
+
+    const Layout& getLayout(
+        const Rect& bounds
+    ) const;
 
     Layout buildLayout(
         const Rect& bounds
     ) const;
+
+    static bool sameBounds(
+        const Rect& first,
+        const Rect& second
+    ) noexcept;
 
     static Rect getViewport(
         const Rect& bounds
@@ -230,6 +241,11 @@ private:
     ) const;
 
     void buildTotalDensity(
+        Layout& layout,
+        int& cursor
+    ) const;
+
+    void buildDensityRepresentation(
         Layout& layout,
         int& cursor
     ) const;

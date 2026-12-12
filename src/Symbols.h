@@ -6,23 +6,21 @@ namespace Symbols
 {
     enum class Type
     {
-        // Interface icons.
-
         Edit,
         Electronic,
-
-        // Atomic representation icons.
 
         AtomicSphere,
         Orbitals,
         ProbabilityCloud,
         TotalDensity,
 
-        // Nuclear representation icons.
-
         Nucleons,
         CompactNucleus,
-        LuminousNucleus
+        LuminousNucleus,
+
+        DensityIsosurface,
+        DensityMultilayer,
+        DensityCrossSection
     };
 
     void render(
@@ -43,6 +41,11 @@ namespace Symbols
     );
 
     void renderVisualization(
+        const Rect& bounds,
+        int index
+    );
+
+    void renderDensityRepresentation(
         const Rect& bounds,
         int index
     );

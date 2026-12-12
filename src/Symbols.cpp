@@ -28,9 +28,9 @@ namespace
         0.95f, 0.95f, 0.95f
     };
 
-    // ========================================================
-    // LOCAL GRAPHICAL PRIMITIVES
-    // ========================================================
+    constexpr Color DENSITY_COLOR{
+        0.30f, 0.65f, 0.90f
+    };
 
     void localRectangle(
         const Rect& bounds,
@@ -48,12 +48,12 @@ namespace
             bounds.y + y * bounds.height / 20;
 
         const int right =
-            bounds.x + (x + width) *
-                bounds.width / 20;
+            bounds.x +
+            (x + width) * bounds.width / 20;
 
         const int top =
-            bounds.y + (y + height) *
-                bounds.height / 20;
+            bounds.y +
+            (y + height) * bounds.height / 20;
 
         const Rect rectangle{
             left,
@@ -63,12 +63,7 @@ namespace
         };
 
         if (bounds.contains(rectangle))
-        {
-            Panel::renderRectangle(
-                rectangle,
-                color
-            );
-        }
+            Panel::renderRectangle(rectangle, color);
     }
 
     void renderFrame(
@@ -126,9 +121,63 @@ namespace
         );
     }
 
-    // ========================================================
-    // EDIT ICON
-    // ========================================================
+    void renderEllipse(
+        int cx,
+        int cy,
+        float rx,
+        float ry,
+        float rotation,
+        const Color& color,
+        int thickness = 1,
+        float start = 0.0f,
+        float end = 2.0f * PI
+    )
+    {
+        constexpr int segments = 48;
+
+        const float c = std::cos(rotation);
+        const float s = std::sin(rotation);
+
+        int previousX = 0;
+        int previousY = 0;
+
+        for (int i = 0; i <= segments; ++i)
+        {
+            const float t =
+                start +
+                (end - start) *
+                static_cast<float>(i) /
+                static_cast<float>(segments);
+
+            const float x = rx * std::cos(t);
+            const float y = ry * std::sin(t);
+
+            const int px = cx +
+                static_cast<int>(
+                    std::round(c * x - s * y)
+                );
+
+            const int py = cy +
+                static_cast<int>(
+                    std::round(s * x + c * y)
+                );
+
+            if (i > 0)
+            {
+                Panel::renderLine(
+                    previousX,
+                    previousY,
+                    px,
+                    py,
+                    thickness,
+                    color
+                );
+            }
+
+            previousX = px;
+            previousY = py;
+        }
+    }
 
     void renderEdit(
         const Rect& bounds,
@@ -168,10 +217,6 @@ namespace
             );
         }
     }
-
-    // ========================================================
-    // ELECTRON SPIN ARROW
-    // ========================================================
 
     void renderSpinArrow(
         const Rect& bounds,
@@ -244,10 +289,6 @@ namespace
         );
     }
 
-    // ========================================================
-    // ELECTRONIC CONFIGURATION ICON
-    // ========================================================
-
     void renderElectronic(
         const Rect& bounds,
         const Color& foreground,
@@ -279,10 +320,6 @@ namespace
         );
     }
 
-    // ========================================================
-    // ATOMIC SPHERE ICON
-    // ========================================================
-
     void renderAtomicSphere(
         int cx,
         int cy,
@@ -293,17 +330,9 @@ namespace
             cx,
             cy,
             radius,
-            {
-                0.48f,
-                0.67f,
-                0.88f
-            }
+            {0.48f, 0.67f, 0.88f}
         );
     }
-
-    // ========================================================
-    // ATOMIC ORBITALS ICON
-    // ========================================================
 
     void renderOrbitals(
         int cx,
@@ -313,9 +342,7 @@ namespace
     {
         const int lobe = std::max(
             2,
-            static_cast<int>(
-                radius * 0.48f
-            )
+            static_cast<int>(radius * 0.48f)
         );
 
         const int offset =
@@ -342,17 +369,9 @@ namespace
             cx,
             cy,
             std::max(1, radius / 14),
-            {
-                0.90f,
-                0.90f,
-                0.90f
-            }
+            {0.90f, 0.90f, 0.90f}
         );
     }
-
-    // ========================================================
-    // PROBABILITY CLOUD ICON
-    // ========================================================
 
     void renderProbabilityCloud(
         int cx,
@@ -395,12 +414,7 @@ namespace
                 );
 
             Panel::renderRectangle(
-                {
-                    x,
-                    y,
-                    size,
-                    size
-                },
+                {x, y, size, size},
                 {
                     0.95f * light,
                     0.58f * light,
@@ -416,10 +430,6 @@ namespace
             PROTON_COLOR
         );
     }
-
-    // ========================================================
-    // TOTAL ELECTRONIC DENSITY ICON
-    // ========================================================
 
     void renderTotalDensity(
         int cx,
@@ -441,25 +451,20 @@ namespace
                     0.65f
                 );
 
-            const int layerRadius =
+            Panel::renderDisc(
+                cx,
+                cy,
                 std::max(
                     1,
                     static_cast<int>(
                         radius * fraction
                     )
-                );
-
-            const Color color{
-                0.08f + 0.72f * intensity,
-                0.20f + 0.72f * intensity,
-                0.38f + 0.62f * intensity
-            };
-
-            Panel::renderDisc(
-                cx,
-                cy,
-                layerRadius,
-                color
+                ),
+                {
+                    0.08f + 0.72f * intensity,
+                    0.20f + 0.72f * intensity,
+                    0.38f + 0.62f * intensity
+                }
             );
         }
 
@@ -467,16 +472,175 @@ namespace
             cx,
             cy,
             std::max(1, radius / 12),
-            {
-                0.95f,
-                0.98f,
-                1.00f
-            }
+            {0.95f, 0.98f, 1.00f}
         );
     }
 
     // ========================================================
-    // NUCLEONS ICON
+    // DENSITY REPRESENTATION SYMBOLS
+    // ========================================================
+
+    void renderDensityIsosurface(
+        int cx,
+        int cy,
+        int radius
+    )
+    {
+        const int r = radius - 2;
+
+        if (r < 4)
+            return;
+
+        Panel::renderSphere(
+            cx,
+            cy,
+            r,
+            DENSITY_COLOR
+        );
+
+        renderEllipse(
+            cx,
+            cy,
+            static_cast<float>(r),
+            static_cast<float>(r),
+            0.0f,
+            {0.65f, 0.85f, 0.98f}
+        );
+    }
+
+    void renderDensityMultilayer(
+        int cx,
+        int cy,
+        int radius
+    )
+    {
+        constexpr std::array<Color, 4> colors{
+            Color{0.13f, 0.29f, 0.47f},
+            Color{0.19f, 0.43f, 0.65f},
+            Color{0.29f, 0.63f, 0.83f},
+            Color{0.64f, 0.87f, 0.97f}
+        };
+
+        for (int i = 0; i < 4; ++i)
+        {
+            const float scale =
+                1.0f - 0.21f * i;
+
+            const int r = std::max(
+                2,
+                static_cast<int>(
+                    radius * scale
+                )
+            );
+
+            Panel::renderDisc(
+                cx,
+                cy,
+                r,
+                colors[i]
+            );
+
+            renderEllipse(
+                cx,
+                cy,
+                static_cast<float>(r),
+                static_cast<float>(r),
+                0.0f,
+                {0.65f, 0.83f, 0.95f}
+            );
+        }
+    }
+
+    void renderDensityCrossSection(
+        int cx,
+        int cy,
+        int radius
+    )
+    {
+        const float r =
+            static_cast<float>(radius - 2);
+
+        if (r < 4.0f)
+            return;
+
+        renderEllipse(
+            cx,
+            cy,
+            r,
+            r,
+            0.0f,
+            {0.35f, 0.48f, 0.60f}
+        );
+
+        const float angle = PI / 5.0f;
+
+        const float c = std::cos(angle);
+        const float s = std::sin(angle);
+
+        const float major = r * 0.94f;
+        const float minor = r * 0.48f;
+
+        const int extent =
+            static_cast<int>(r);
+
+        for (int y = -extent; y <= extent; ++y)
+        {
+            for (int x = -extent; x <= extent; ++x)
+            {
+                const float u =
+                    c * x + s * y;
+
+                const float v =
+                    -s * x + c * y;
+
+                const float distance =
+                    u * u / (major * major) +
+                    v * v / (minor * minor);
+
+                if (distance > 1.0f)
+                    continue;
+
+                const float intensity =
+                    std::exp(-3.5f * distance);
+
+                Panel::renderRectangle(
+                    {cx + x, cy + y, 1, 1},
+                    {
+                        0.08f + 0.82f * intensity,
+                        0.22f + 0.75f * intensity,
+                        0.42f + 0.58f * intensity
+                    }
+                );
+            }
+        }
+
+        for (int i = 1; i <= 3; ++i)
+        {
+            const float scale =
+                static_cast<float>(i) / 4.0f;
+
+            renderEllipse(
+                cx,
+                cy,
+                major * scale,
+                minor * scale,
+                angle,
+                {0.65f, 0.88f, 0.98f}
+            );
+        }
+
+        renderEllipse(
+            cx,
+            cy,
+            major,
+            minor,
+            angle,
+            {0.48f, 0.75f, 0.92f}
+        );
+    }
+
+    // ========================================================
+    // NUCLEAR SYMBOLS
     // ========================================================
 
     void renderNucleons(
@@ -533,10 +697,6 @@ namespace
         );
     }
 
-    // ========================================================
-    // COMPACT NUCLEUS ICON
-    // ========================================================
-
     void renderCompactNucleus(
         int cx,
         int cy,
@@ -552,17 +712,9 @@ namespace
                     radius * 0.80f
                 )
             ),
-            {
-                0.35f,
-                0.60f,
-                0.95f
-            }
+            {0.35f, 0.60f, 0.95f}
         );
     }
-
-    // ========================================================
-    // LUMINOUS NUCLEUS ICON
-    // ========================================================
 
     void renderLuminousNucleus(
         int cx,
@@ -583,18 +735,15 @@ namespace
                     -3.5f * fraction * fraction
                 );
 
-            const int layerRadius =
+            Panel::renderDisc(
+                cx,
+                cy,
                 std::max(
                     1,
                     static_cast<int>(
                         radius * fraction
                     )
-                );
-
-            Panel::renderDisc(
-                cx,
-                cy,
-                layerRadius,
+                ),
                 {
                     0.10f + 0.45f * intensity,
                     0.12f + 0.65f * intensity,
@@ -612,17 +761,9 @@ namespace
                     radius * 0.35f
                 )
             ),
-            {
-                0.75f,
-                0.88f,
-                1.00f
-            }
+            {0.75f, 0.88f, 1.00f}
         );
     }
-
-    // ========================================================
-    // CARD ICON LAYOUT
-    // ========================================================
 
     void renderCardIcon(
         const Rect& bounds,
@@ -642,19 +783,17 @@ namespace
         const int availableHeight =
             bounds.height - labelHeight;
 
-        const int cx =
-            bounds.centerX();
+        const int cx = bounds.centerX();
 
         const int cy =
             bounds.y +
             labelHeight +
             availableHeight / 2;
 
-        const int size =
-            std::min(
-                bounds.width - 16,
-                availableHeight - 8
-            );
+        const int size = std::min(
+            bounds.width - 16,
+            availableHeight - 8
+        );
 
         if (size < 16)
             return;
@@ -695,11 +834,10 @@ void Symbols::render(
         type == Type::Electronic
     )
     {
-        const int size =
-            std::min(
-                bounds.width,
-                bounds.height
-            );
+        const int size = std::min(
+            bounds.width,
+            bounds.height
+        );
 
         if (size < 10)
             return;
@@ -731,11 +869,8 @@ void Symbols::render(
         return;
     }
 
-    const int cx =
-        bounds.centerX();
-
-    const int cy =
-        bounds.centerY();
+    const int cx = bounds.centerX();
+    const int cy = bounds.centerY();
 
     const int radius =
         std::min(
@@ -750,58 +885,52 @@ void Symbols::render(
     {
         case Type::AtomicSphere:
 
-            renderAtomicSphere(
-                cx, cy, radius
-            );
-
+            renderAtomicSphere(cx, cy, radius);
             break;
 
         case Type::Orbitals:
 
-            renderOrbitals(
-                cx, cy, radius
-            );
-
+            renderOrbitals(cx, cy, radius);
             break;
 
         case Type::ProbabilityCloud:
 
-            renderProbabilityCloud(
-                cx, cy, radius
-            );
-
+            renderProbabilityCloud(cx, cy, radius);
             break;
 
         case Type::TotalDensity:
 
-            renderTotalDensity(
-                cx, cy, radius
-            );
-
+            renderTotalDensity(cx, cy, radius);
             break;
 
         case Type::Nucleons:
 
-            renderNucleons(
-                cx, cy, radius
-            );
-
+            renderNucleons(cx, cy, radius);
             break;
 
         case Type::CompactNucleus:
 
-            renderCompactNucleus(
-                cx, cy, radius
-            );
-
+            renderCompactNucleus(cx, cy, radius);
             break;
 
         case Type::LuminousNucleus:
 
-            renderLuminousNucleus(
-                cx, cy, radius
-            );
+            renderLuminousNucleus(cx, cy, radius);
+            break;
 
+        case Type::DensityIsosurface:
+
+            renderDensityIsosurface(cx, cy, radius);
+            break;
+
+        case Type::DensityMultilayer:
+
+            renderDensityMultilayer(cx, cy, radius);
+            break;
+
+        case Type::DensityCrossSection:
+
+            renderDensityCrossSection(cx, cy, radius);
             break;
 
         default:
@@ -830,25 +959,21 @@ void Symbols::renderChevron(
 
     constexpr int thickness = 2;
 
-    const int size =
-        std::min(
-            5,
-            (
-                std::min(
-                    bounds.width,
-                    bounds.height
-                ) - 2
-            ) / 2
-        );
+    const int size = std::min(
+        5,
+        (
+            std::min(
+                bounds.width,
+                bounds.height
+            ) - 2
+        ) / 2
+    );
 
     if (size <= 0)
         return;
 
-    const int cx =
-        bounds.centerX();
-
-    const int cy =
-        bounds.centerY();
+    const int cx = bounds.centerX();
+    const int cy = bounds.centerY();
 
     for (int i = -size; i <= size; ++i)
     {
@@ -869,21 +994,18 @@ void Symbols::renderChevron(
             case Direction::Down:
 
                 y = -localY;
-
                 break;
 
             case Direction::Left:
 
                 x = -localY;
                 y = localX;
-
                 break;
 
             case Direction::Right:
 
                 x = localY;
                 y = -localX;
-
                 break;
         }
 
@@ -895,12 +1017,7 @@ void Symbols::renderChevron(
         };
 
         if (bounds.contains(pixel))
-        {
-            Panel::renderRectangle(
-                pixel,
-                color
-            );
-        }
+            Panel::renderRectangle(pixel, color);
     }
 }
 
@@ -929,6 +1046,35 @@ void Symbols::renderVisualization(
     }
 
     renderCardIcon(
+        bounds,
+        types[index]
+    );
+}
+
+// ============================================================
+// DENSITY REPRESENTATION ICONS
+// ============================================================
+
+void Symbols::renderDensityRepresentation(
+    const Rect& bounds,
+    int index
+)
+{
+    constexpr std::array<Type, 3> types{
+        Type::DensityIsosurface,
+        Type::DensityMultilayer,
+        Type::DensityCrossSection
+    };
+
+    if (
+        index < 0 ||
+        index >= static_cast<int>(types.size())
+    )
+    {
+        return;
+    }
+
+    render(
         bounds,
         types[index]
     );
@@ -985,42 +1131,18 @@ void Symbols::renderOrbitalOccupation(
 
     const Color background =
         selected
-            ? Color{
-                0.18f,
-                0.25f,
-                0.34f
-            }
-            : Color{
-                0.13f,
-                0.13f,
-                0.15f
-            };
+            ? Color{0.18f, 0.25f, 0.34f}
+            : Color{0.13f, 0.13f, 0.15f};
 
     const Color border =
         selected
-            ? Color{
-                0.40f,
-                0.65f,
-                0.90f
-            }
-            : Color{
-                0.35f,
-                0.35f,
-                0.38f
-            };
+            ? Color{0.40f, 0.65f, 0.90f}
+            : Color{0.35f, 0.35f, 0.38f};
 
     const Color electronColor =
         selected
-            ? Color{
-                0.95f,
-                0.97f,
-                1.00f
-            }
-            : Color{
-                0.58f,
-                0.60f,
-                0.65f
-            };
+            ? Color{0.95f, 0.97f, 1.00f}
+            : Color{0.58f, 0.60f, 0.65f};
 
     Panel::renderRectangle(
         bounds,
@@ -1049,16 +1171,14 @@ void Symbols::renderOrbitalOccupation(
     {
         renderSpinArrow(
             interior,
-            interior.x +
-                interior.width / 3,
+            interior.x + interior.width / 3,
             true,
             electronColor
         );
 
         renderSpinArrow(
             interior,
-            interior.x +
-                interior.width * 2 / 3,
+            interior.x + interior.width * 2 / 3,
             false,
             electronColor
         );
