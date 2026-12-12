@@ -1,316 +1,109 @@
-
 #include "AtomicShader.h"
 
 #include <glad/glad.h>
 
-#include <glm/gtc/matrix_inverse.hpp>
 #include <glm/gtc/type_ptr.hpp>
 
 #include <algorithm>
-#include <cmath>
 #include <iostream>
-#include <string>
+#include <utility>
+#include <vector>
 
-namespace
-{
-    constexpr const char* VERTEX_SHADER = R"GLSL(
-        #version 330 core
-
-        layout(location = 0) in vec3 aPosition;
-        layout(location = 1) in vec3 aNormal;
-        layout(location = 2) in float aPhase;
-
-        uniform mat4 uViewProjection;
-        uniform mat4 uModel;
-        uniform mat3 uNormalMatrix;
-
-        uniform float uPointSize;
-        uniform bool uReverseNormal;
-
-        out vec3 vWorldPosition;
-        out vec3 vNormal;
-        out float vPhase;
-
-        void main()
-        {
-            vec4 worldPosition =
-                uModel * vec4(aPosition, 1.0);
-
-            vWorldPosition = worldPosition.xyz;
-
-            gl_Position =
-                uViewProjection * worldPosition;
-
-            vec3 normal =
-                uNormalMatrix * aNormal;
-
-            float magnitude = length(normal);
-
-            vNormal = magnitude > 0.0
-                ? normal / magnitude
-                : vec3(0.0, 0.0, 1.0);
-
-            if (uReverseNormal)
-                vNormal = -vNormal;
-
-            vPhase = aPhase;
-
-            gl_PointSize = uPointSize;
-        }
-    )GLSL";
-
-    constexpr const char* FRAGMENT_SHADER = R"GLSL(
-        #version 330 core
-
-        in vec3 vWorldPosition;
-        in vec3 vNormal;
-        in float vPhase;
-
-        uniform vec4 uColor;
-        uniform vec4 uViewOrigin;
-
-        uniform float uOpacity;
-
-        uniform bool uPointMode;
-        uniform bool uLighting;
-        uniform bool uUsePhase;
-
-        uniform bool uContourMode;
-        uniform float uContourWidth;
-
-        out vec4 fragmentColor;
-
-        vec3 safeNormalize(vec3 vector)
-        {
-            float magnitude = length(vector);
-
-            return magnitude > 0.000001
-                ? vector / magnitude
-                : vec3(0.0, 0.0, 1.0);
-        }
-
-        vec3 phaseColor(float phase, vec3 baseColor)
-        {
-            if (phase > 0.1)
-                return vec3(0.18, 0.42, 0.95);
-
-            if (phase < -0.1)
-                return vec3(0.95, 0.22, 0.20);
-
-            return baseColor;
-        }
-
-        float contourCoverage(vec3 normal)
-        {
-            vec3 viewDirection =
-                safeNormalize(
-                    uViewOrigin.xyz -
-                    vWorldPosition * uViewOrigin.w
-                );
-
-            float facing =
-                dot(normal, viewDirection);
-
-            float derivative =
-                max(fwidth(facing), 0.00001);
-
-            float width =
-                max(uContourWidth, 0.5) *
-                derivative;
-
-            float distanceToContour =
-                abs(facing);
-
-            return 1.0 - smoothstep(
-                max(width - derivative * 0.5, 0.0),
-                width + derivative * 0.5,
-                distanceToContour
-            );
-        }
-
-        void main()
-        {
-            vec3 color = uColor.rgb;
-
-            float alpha =
-                clamp(uColor.a * uOpacity, 0.0, 1.0);
-
-            if (uUsePhase)
-                color = phaseColor(vPhase, color);
-
-            if (uPointMode)
-            {
-                vec2 coordinate =
-                    gl_PointCoord * 2.0 - 1.0;
-
-                float radius = length(coordinate);
-
-                if (radius >= 1.0)
-                    discard;
-
-                float edge =
-                    1.0 - smoothstep(
-                        0.78,
-                        1.0,
-                        radius
-                    );
-
-                alpha *= edge;
-
-                if (
-                    max(
-                        color.r,
-                        max(color.g, color.b)
-                    ) < 0.05
-                )
-                {
-                    float outline =
-                        smoothstep(
-                            0.58,
-                            0.82,
-                            radius
-                        );
-
-                    color = mix(
-                        color,
-                        vec3(0.55),
-                        outline
-                    );
-                }
-            }
-            else
-            {
-                vec3 normal =
-                    safeNormalize(vNormal);
-
-                if (uContourMode)
-                {
-                    float coverage =
-                        contourCoverage(normal);
-
-                    alpha *= coverage;
-                }
-                else if (uLighting)
-                {
-                    vec3 lightDirection =
-                        normalize(
-                            vec3(0.45, 0.65, 1.0)
-                        );
-
-                    float diffuse =
-                        abs(
-                            dot(normal, lightDirection)
-                        );
-
-                    float intensity =
-                        0.35 + 0.65 * diffuse;
-
-                    color *= intensity;
-                }
-            }
-
-            if (alpha <= 0.001)
-                discard;
-
-            fragmentColor =
-                vec4(color, alpha);
-        }
-    )GLSL";
-
-    glm::mat3 calculateNormalMatrix(
-        const glm::mat4& model
-    ) noexcept
-    {
-        const glm::mat3 linear(model);
-
-        const float determinant =
-            glm::determinant(linear);
-
-        if (
-            !std::isfinite(determinant) ||
-            determinant == 0.0f
-        )
-        {
-            return glm::mat3(1.0f);
-        }
-
-        return glm::inverseTranspose(linear);
-    }
-
-    glm::vec4 calculateViewOrigin(
-        const glm::mat4& viewProjection
-    ) noexcept
-    {
-        const float determinant =
-            glm::determinant(viewProjection);
-
-        if (
-            !std::isfinite(determinant) ||
-            determinant == 0.0f
-        )
-        {
-            return glm::vec4(
-                0.0f,
-                0.0f,
-                1.0f,
-                0.0f
-            );
-        }
-
-        glm::vec4 origin =
-            glm::inverse(viewProjection) *
-            glm::vec4(0.0f, 0.0f, 1.0f, 0.0f);
-
-        const float magnitude =
-            std::max({
-                std::abs(origin.x),
-                std::abs(origin.y),
-                std::abs(origin.z),
-                std::abs(origin.w)
-            });
-
-        if (
-            !std::isfinite(magnitude) ||
-            magnitude == 0.0f
-        )
-        {
-            return glm::vec4(
-                0.0f,
-                0.0f,
-                1.0f,
-                0.0f
-            );
-        }
-
-        return origin / magnitude;
-    }
-
-    float finiteOr(
-        float value,
-        float fallback
-    ) noexcept
-    {
-        return std::isfinite(value)
-            ? value
-            : fallback;
-    }
-}
+// ============================================================
+// LIFECYCLE
+// ============================================================
 
 AtomicShader::~AtomicShader()
 {
     clear();
 }
 
+AtomicShader::AtomicShader(
+    AtomicShader&& other
+) noexcept
+    : program(
+        std::exchange(other.program, 0)
+      ),
+      uniformLocations(
+        std::move(other.uniformLocations)
+      )
+{
+    other.uniformLocations.clear();
+}
+
+AtomicShader& AtomicShader::operator=(
+    AtomicShader&& other
+) noexcept
+{
+    if (this == &other)
+        return *this;
+
+    clear();
+
+    program =
+        std::exchange(other.program, 0);
+
+    uniformLocations =
+        std::move(other.uniformLocations);
+
+    other.uniformLocations.clear();
+
+    return *this;
+}
+
+// ============================================================
+// SHADER TYPE
+// ============================================================
+
+const char* AtomicShader::getShaderTypeName(
+    unsigned int type
+) noexcept
+{
+    switch (type)
+    {
+        case GL_VERTEX_SHADER:
+            return "Vertex shader";
+
+        case GL_FRAGMENT_SHADER:
+            return "Fragment shader";
+
+        case GL_GEOMETRY_SHADER:
+            return "Geometry shader";
+
+        default:
+            return "Unknown shader";
+    }
+}
+
+// ============================================================
+// SHADER COMPILATION
+// ============================================================
+
 unsigned int AtomicShader::compile(
     unsigned int type,
     const char* source
 )
 {
+    if (!source || source[0] == '\0')
+    {
+        std::cerr
+            << getShaderTypeName(type)
+            << ": empty GLSL source.\n";
+
+        return 0;
+    }
+
     const unsigned int shader =
         glCreateShader(type);
 
-    if (!shader)
+    if (shader == 0)
+    {
+        std::cerr
+            << getShaderTypeName(type)
+            << ": creation failed.\n";
+
         return 0;
+    }
 
     glShaderSource(
         shader,
@@ -340,7 +133,7 @@ unsigned int AtomicShader::compile(
         &length
     );
 
-    std::string message(
+    std::vector<char> message(
         static_cast<std::size_t>(
             std::max(length, 1)
         ),
@@ -349,14 +142,15 @@ unsigned int AtomicShader::compile(
 
     glGetShaderInfoLog(
         shader,
-        length,
+        static_cast<int>(message.size()),
         nullptr,
         message.data()
     );
 
     std::cerr
-        << "Atomic shader compilation failed:\n"
-        << message
+        << getShaderTypeName(type)
+        << " compilation failed:\n"
+        << message.data()
         << '\n';
 
     glDeleteShader(shader);
@@ -364,301 +158,425 @@ unsigned int AtomicShader::compile(
     return 0;
 }
 
-bool AtomicShader::initialize()
+// ============================================================
+// PROGRAM LINKING
+// ============================================================
+
+bool AtomicShader::link(
+    unsigned int shaderProgram
+)
 {
-    clear();
-
-    const unsigned int vertex =
-        compile(
-            GL_VERTEX_SHADER,
-            VERTEX_SHADER
-        );
-
-    if (!vertex)
+    if (shaderProgram == 0)
         return false;
 
-    const unsigned int fragment =
-        compile(
-            GL_FRAGMENT_SHADER,
-            FRAGMENT_SHADER
-        );
-
-    if (!fragment)
-    {
-        glDeleteShader(vertex);
-        return false;
-    }
-
-    program = glCreateProgram();
-
-    if (!program)
-    {
-        glDeleteShader(vertex);
-        glDeleteShader(fragment);
-
-        return false;
-    }
-
-    glAttachShader(program, vertex);
-    glAttachShader(program, fragment);
-
-    glLinkProgram(program);
-
-    glDeleteShader(vertex);
-    glDeleteShader(fragment);
+    glLinkProgram(shaderProgram);
 
     int success = GL_FALSE;
 
     glGetProgramiv(
-        program,
+        shaderProgram,
         GL_LINK_STATUS,
         &success
     );
 
-    if (success != GL_TRUE)
+    if (success == GL_TRUE)
+        return true;
+
+    int length = 0;
+
+    glGetProgramiv(
+        shaderProgram,
+        GL_INFO_LOG_LENGTH,
+        &length
+    );
+
+    std::vector<char> message(
+        static_cast<std::size_t>(
+            std::max(length, 1)
+        ),
+        '\0'
+    );
+
+    glGetProgramInfoLog(
+        shaderProgram,
+        static_cast<int>(message.size()),
+        nullptr,
+        message.data()
+    );
+
+    std::cerr
+        << "GLSL program linking failed:\n"
+        << message.data()
+        << '\n';
+
+    return false;
+}
+
+// ============================================================
+// PROGRAM INITIALIZATION
+// ============================================================
+
+bool AtomicShader::initialize(
+    const char* vertexSource,
+    const char* fragmentSource,
+    const char* geometrySource
+)
+{
+    if (!vertexSource || !fragmentSource)
     {
-        int length = 0;
-
-        glGetProgramiv(
-            program,
-            GL_INFO_LOG_LENGTH,
-            &length
-        );
-
-        std::string message(
-            static_cast<std::size_t>(
-                std::max(length, 1)
-            ),
-            '\0'
-        );
-
-        glGetProgramInfoLog(
-            program,
-            length,
-            nullptr,
-            message.data()
-        );
-
         std::cerr
-            << "Atomic shader linking failed:\n"
-            << message
-            << '\n';
-
-        clear();
+            << "Shader initialization failed: "
+            << "missing GLSL source.\n";
 
         return false;
     }
 
-    locateUniforms();
+    // Compile the vertex stage.
+
+    const unsigned int vertex =
+        compile(
+            GL_VERTEX_SHADER,
+            vertexSource
+        );
+
+    if (vertex == 0)
+        return false;
+
+    // Compile the fragment stage.
+
+    const unsigned int fragment =
+        compile(
+            GL_FRAGMENT_SHADER,
+            fragmentSource
+        );
+
+    if (fragment == 0)
+    {
+        glDeleteShader(vertex);
+
+        return false;
+    }
+
+    // Compile the optional geometry stage.
+
+    unsigned int geometry = 0;
+
+    if (geometrySource != nullptr)
+    {
+        geometry =
+            compile(
+                GL_GEOMETRY_SHADER,
+                geometrySource
+            );
+
+        if (geometry == 0)
+        {
+            glDeleteShader(vertex);
+            glDeleteShader(fragment);
+
+            return false;
+        }
+    }
+
+    // Create the new program.
+
+    const unsigned int newProgram =
+        glCreateProgram();
+
+    if (newProgram == 0)
+    {
+        glDeleteShader(vertex);
+        glDeleteShader(fragment);
+
+        if (geometry != 0)
+            glDeleteShader(geometry);
+
+        std::cerr
+            << "GLSL program creation failed.\n";
+
+        return false;
+    }
+
+    // Attach compiled stages.
+
+    glAttachShader(newProgram, vertex);
+    glAttachShader(newProgram, fragment);
+
+    if (geometry != 0)
+        glAttachShader(newProgram, geometry);
+
+    // Link the program.
+
+    const bool linked =
+        link(newProgram);
+
+    // Compiled stages are no longer required.
+
+    glDetachShader(newProgram, vertex);
+    glDetachShader(newProgram, fragment);
+
+    glDeleteShader(vertex);
+    glDeleteShader(fragment);
+
+    if (geometry != 0)
+    {
+        glDetachShader(
+            newProgram,
+            geometry
+        );
+
+        glDeleteShader(geometry);
+    }
+
+    if (!linked)
+    {
+        glDeleteProgram(newProgram);
+
+        return false;
+    }
+
+    // Replace the previous program only after
+    // successful compilation and linking.
+
+    int currentProgram = 0;
+
+    glGetIntegerv(
+        GL_CURRENT_PROGRAM,
+        &currentProgram
+    );
+
+    const bool replaceActiveProgram =
+        program != 0 &&
+        static_cast<unsigned int>(
+            currentProgram
+        ) == program;
+
+    clear();
+
+    program = newProgram;
+
+    if (replaceActiveProgram)
+        bind();
 
     return true;
 }
 
-void AtomicShader::locateUniforms() noexcept
-{
-    locations.viewProjection =
-        glGetUniformLocation(
-            program,
-            "uViewProjection"
-        );
-
-    locations.viewOrigin =
-        glGetUniformLocation(
-            program,
-            "uViewOrigin"
-        );
-
-    locations.model =
-        glGetUniformLocation(
-            program,
-            "uModel"
-        );
-
-    locations.normalMatrix =
-        glGetUniformLocation(
-            program,
-            "uNormalMatrix"
-        );
-
-    locations.color =
-        glGetUniformLocation(
-            program,
-            "uColor"
-        );
-
-    locations.opacity =
-        glGetUniformLocation(
-            program,
-            "uOpacity"
-        );
-
-    locations.pointSize =
-        glGetUniformLocation(
-            program,
-            "uPointSize"
-        );
-
-    locations.pointMode =
-        glGetUniformLocation(
-            program,
-            "uPointMode"
-        );
-
-    locations.lighting =
-        glGetUniformLocation(
-            program,
-            "uLighting"
-        );
-
-    locations.usePhase =
-        glGetUniformLocation(
-            program,
-            "uUsePhase"
-        );
-
-    locations.reverseNormal =
-        glGetUniformLocation(
-            program,
-            "uReverseNormal"
-        );
-
-    locations.contourMode =
-        glGetUniformLocation(
-            program,
-            "uContourMode"
-        );
-
-    locations.contourWidth =
-        glGetUniformLocation(
-            program,
-            "uContourWidth"
-        );
-}
+// ============================================================
+// PROGRAM STATE
+// ============================================================
 
 void AtomicShader::bind() const noexcept
 {
-    glUseProgram(program);
+    if (program != 0)
+        glUseProgram(program);
 }
 
-void AtomicShader::setViewProjection(
-    const glm::mat4& matrix
-) const noexcept
+void AtomicShader::unbind() noexcept
 {
-    if (!isValid())
-        return;
-
-    const glm::vec4 viewOrigin =
-        calculateViewOrigin(matrix);
-
-    glUniformMatrix4fv(
-        locations.viewProjection,
-        1,
-        GL_FALSE,
-        glm::value_ptr(matrix)
-    );
-
-    glUniform4fv(
-        locations.viewOrigin,
-        1,
-        glm::value_ptr(viewOrigin)
-    );
-}
-
-void AtomicShader::apply(
-    const Parameters& parameters
-) const noexcept
-{
-    if (!isValid())
-        return;
-
-    const glm::mat3 normalMatrix =
-        calculateNormalMatrix(
-            parameters.model
-        );
-
-    glUniformMatrix4fv(
-        locations.model,
-        1,
-        GL_FALSE,
-        glm::value_ptr(parameters.model)
-    );
-
-    glUniformMatrix3fv(
-        locations.normalMatrix,
-        1,
-        GL_FALSE,
-        glm::value_ptr(normalMatrix)
-    );
-
-    glUniform4fv(
-        locations.color,
-        1,
-        glm::value_ptr(parameters.color)
-    );
-
-    glUniform1f(
-        locations.opacity,
-        std::clamp(
-            finiteOr(parameters.opacity, 1.0f),
-            0.0f,
-            1.0f
-        )
-    );
-
-    glUniform1f(
-        locations.pointSize,
-        std::max(
-            finiteOr(parameters.pointSize, 1.0f),
-            1.0f
-        )
-    );
-
-    glUniform1i(
-        locations.pointMode,
-        parameters.pointMode
-    );
-
-    glUniform1i(
-        locations.lighting,
-        parameters.lighting
-    );
-
-    glUniform1i(
-        locations.usePhase,
-        parameters.usePhase
-    );
-
-    glUniform1i(
-        locations.reverseNormal,
-        parameters.reverseNormal
-    );
-
-    glUniform1i(
-        locations.contourMode,
-        parameters.contourMode
-    );
-
-    glUniform1f(
-        locations.contourWidth,
-        std::clamp(
-            finiteOr(parameters.contourWidth, 1.5f),
-            0.5f,
-            8.0f
-        )
-    );
-}
-
-void AtomicShader::clear() noexcept
-{
-    if (program)
-        glDeleteProgram(program);
-
-    program = 0;
-
-    locations = Locations{};
+    glUseProgram(0);
 }
 
 bool AtomicShader::isValid() const noexcept
 {
     return program != 0;
+}
+
+unsigned int AtomicShader::getProgram()
+    const noexcept
+{
+    return program;
+}
+
+// ============================================================
+// UNIFORM LOCATION CACHE
+// ============================================================
+
+int AtomicShader::getUniformLocation(
+    const std::string& name
+) const
+{
+    if (program == 0 || name.empty())
+        return -1;
+
+    const auto iterator =
+        uniformLocations.find(name);
+
+    if (iterator != uniformLocations.end())
+        return iterator->second;
+
+    const int location =
+        glGetUniformLocation(
+            program,
+            name.c_str()
+        );
+
+    uniformLocations.emplace(
+        name,
+        location
+    );
+
+    return location;
+}
+
+// ============================================================
+// SCALAR UNIFORMS
+// ============================================================
+
+void AtomicShader::setBool(
+    int location,
+    bool value
+) const noexcept
+{
+    if (program == 0 || location < 0)
+        return;
+
+    glUniform1i(
+        location,
+        value ? 1 : 0
+    );
+}
+
+void AtomicShader::setInt(
+    int location,
+    int value
+) const noexcept
+{
+    if (program == 0 || location < 0)
+        return;
+
+    glUniform1i(
+        location,
+        value
+    );
+}
+
+void AtomicShader::setFloat(
+    int location,
+    float value
+) const noexcept
+{
+    if (program == 0 || location < 0)
+        return;
+
+    glUniform1f(
+        location,
+        value
+    );
+}
+
+// ============================================================
+// VECTOR UNIFORMS
+// ============================================================
+
+void AtomicShader::setVec2(
+    int location,
+    const glm::vec2& value
+) const noexcept
+{
+    if (program == 0 || location < 0)
+        return;
+
+    glUniform2fv(
+        location,
+        1,
+        glm::value_ptr(value)
+    );
+}
+
+void AtomicShader::setVec3(
+    int location,
+    const glm::vec3& value
+) const noexcept
+{
+    if (program == 0 || location < 0)
+        return;
+
+    glUniform3fv(
+        location,
+        1,
+        glm::value_ptr(value)
+    );
+}
+
+void AtomicShader::setVec4(
+    int location,
+    const glm::vec4& value
+) const noexcept
+{
+    if (program == 0 || location < 0)
+        return;
+
+    glUniform4fv(
+        location,
+        1,
+        glm::value_ptr(value)
+    );
+}
+
+// ============================================================
+// MATRIX UNIFORMS
+// ============================================================
+
+void AtomicShader::setMat3(
+    int location,
+    const glm::mat3& value
+) const noexcept
+{
+    if (program == 0 || location < 0)
+        return;
+
+    glUniformMatrix3fv(
+        location,
+        1,
+        GL_FALSE,
+        glm::value_ptr(value)
+    );
+}
+
+void AtomicShader::setMat4(
+    int location,
+    const glm::mat4& value
+) const noexcept
+{
+    if (program == 0 || location < 0)
+        return;
+
+    glUniformMatrix4fv(
+        location,
+        1,
+        GL_FALSE,
+        glm::value_ptr(value)
+    );
+}
+
+// ============================================================
+// RESOURCE CLEANUP
+// ============================================================
+
+void AtomicShader::clear() noexcept
+{
+    if (program != 0)
+    {
+        int currentProgram = 0;
+
+        glGetIntegerv(
+            GL_CURRENT_PROGRAM,
+            &currentProgram
+        );
+
+        if (
+            static_cast<unsigned int>(
+                currentProgram
+            ) == program
+        )
+        {
+            glUseProgram(0);
+        }
+
+        glDeleteProgram(program);
+
+        program = 0;
+    }
+
+    uniformLocations.clear();
 }

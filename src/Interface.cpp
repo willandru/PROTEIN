@@ -3,44 +3,87 @@
 #include <glad/glad.h>
 #include <GLFW/glfw3.h>
 
-#include <iostream>
+// ============================================================
+// CONSTRUCTOR
+// ============================================================
 
 Interface::Interface(
     GLFWwindow* window,
     const AtomicCatalog& catalog
 )
     : window(window),
+      catalog(catalog),
       mainPanel(catalog),
       atomSettings(catalog)
 {
 }
 
+// ============================================================
+// DESTRUCTOR
+// ============================================================
+
 Interface::~Interface()
 {
-    if (window &&
-        glfwGetWindowUserPointer(window) == this)
+    if (
+        window &&
+        glfwGetWindowUserPointer(window) == this
+    )
     {
-        glfwSetScrollCallback(window, nullptr);
-        glfwSetCharCallback(window, nullptr);
-        glfwSetKeyCallback(window, nullptr);
+        glfwSetScrollCallback(
+            window,
+            nullptr
+        );
 
-        glfwSetWindowUserPointer(window, nullptr);
-        glfwSetCursor(window, nullptr);
+        glfwSetCharCallback(
+            window,
+            nullptr
+        );
+
+        glfwSetKeyCallback(
+            window,
+            nullptr
+        );
+
+        glfwSetWindowUserPointer(
+            window,
+            nullptr
+        );
+
+        glfwSetCursor(
+            window,
+            nullptr
+        );
     }
 
     if (defaultCursor)
+    {
         glfwDestroyCursor(defaultCursor);
 
+        defaultCursor = nullptr;
+    }
+
     if (handCursor)
+    {
         glfwDestroyCursor(handCursor);
 
+        handCursor = nullptr;
+    }
+
     if (textCursor)
+    {
         glfwDestroyCursor(textCursor);
+
+        textCursor = nullptr;
+    }
+
+    initialized = false;
 }
 
-bool Interface::initialize(
-    const std::string& geometryPath
-)
+// ============================================================
+// INITIALIZATION
+// ============================================================
+
+bool Interface::initialize()
 {
     if (initialized)
         return true;
@@ -48,17 +91,23 @@ bool Interface::initialize(
     if (!window)
         return false;
 
-    if (!textRenderer.initialize(PROTEIN_FONT_PATH))
-    {
-        std::cerr << "Text initialization failed.\n";
-        return false;
-    }
+    // ========================================================
+    // TEXT RENDERER
+    // ========================================================
 
-    if (!mainPanel.initialize(geometryPath))
-    {
-        std::cerr << "Scene initialization failed.\n";
+    if (!textRenderer.initialize(PROTEIN_FONT_PATH))
         return false;
-    }
+
+    // ========================================================
+    // MAIN PANEL
+    // ========================================================
+
+    if (!mainPanel.initialize())
+        return false;
+
+    // ========================================================
+    // GRID SETTINGS
+    // ========================================================
 
     gridSettings.load(
         mainPanel.getGridDimensions()
@@ -68,18 +117,37 @@ bool Interface::initialize(
         mainPanel.getGridVisibility()
     );
 
+    // ========================================================
+    // ATOMIC VISUALIZATION SETTINGS
+    // ========================================================
+
     visualizationSettings.load(
         mainPanel.getAtomicRenderSettings()
     );
 
-    defaultCursor =
-        glfwCreateStandardCursor(GLFW_ARROW_CURSOR);
+    visualizationSettings.resetScroll();
 
-    handCursor =
-        glfwCreateStandardCursor(GLFW_HAND_CURSOR);
+    synchronizeVisualizationSpecies();
 
-    textCursor =
-        glfwCreateStandardCursor(GLFW_IBEAM_CURSOR);
+    // ========================================================
+    // CURSOR RESOURCES
+    // ========================================================
+
+    defaultCursor = glfwCreateStandardCursor(
+        GLFW_ARROW_CURSOR
+    );
+
+    handCursor = glfwCreateStandardCursor(
+        GLFW_HAND_CURSOR
+    );
+
+    textCursor = glfwCreateStandardCursor(
+        GLFW_IBEAM_CURSOR
+    );
+
+    // ========================================================
+    // INITIAL MOUSE STATE
+    // ========================================================
 
     previousLeftPressed =
         glfwGetMouseButton(
@@ -96,7 +164,11 @@ bool Interface::initialize(
     int width = 0;
     int height = 0;
 
-    glfwGetFramebufferSize(window, &width, &height);
+    glfwGetFramebufferSize(
+        window,
+        &width,
+        &height
+    );
 
     getMousePosition(
         width,
@@ -105,35 +177,110 @@ bool Interface::initialize(
         previousMouseY
     );
 
-    glfwSetWindowUserPointer(window, this);
+    // ========================================================
+    // GLFW CALLBACK REGISTRATION
+    // ========================================================
 
-    glfwSetScrollCallback(window, scrollCallback);
-    glfwSetCharCallback(window, characterCallback);
-    glfwSetKeyCallback(window, keyCallback);
+    glfwSetWindowUserPointer(
+        window,
+        this
+    );
+
+    glfwSetScrollCallback(
+        window,
+        Interface::scrollCallback
+    );
+
+    glfwSetCharCallback(
+        window,
+        Interface::characterCallback
+    );
+
+    glfwSetKeyCallback(
+        window,
+        Interface::keyCallback
+    );
+
+    // ========================================================
+    // INITIAL CONTROL STATE
+    // ========================================================
+
+    controls.hovered = Control::None;
+    controls.pressed = Control::None;
+
+    interaction = MouseInteraction::None;
+
+    pressedInstance = 0;
+    nextMovementTime = 0.0;
+
+    glfwSetCursor(
+        window,
+        defaultCursor
+    );
 
     initialized = true;
 
     return true;
 }
+// ============================================================
+// VISUALIZATION SPECIES SYNCHRONIZATION
+// ============================================================
+
+void Interface::synchronizeVisualizationSpecies() noexcept
+{
+    const auto* instance =
+        mainPanel.getScene().getSelectedAtom();
+
+    if (!instance)
+    {
+        visualizationSettings.setSpecies(
+            nullptr
+        );
+
+        return;
+    }
+
+    const AtomicSpecies* species =
+        catalog.findById(
+            instance->species_id
+        );
+
+    visualizationSettings.setSpecies(
+        species
+    );
+}
+
+// ============================================================
+// INTERFACE RENDERING
+// ============================================================
 
 void Interface::render(
     int framebufferWidth,
     int framebufferHeight
 ) const
 {
-    if (!initialized ||
+    if (!initialized)
+        return;
+
+    if (
         !isValidFramebuffer(
             framebufferWidth,
             framebufferHeight
-        ))
+        )
+    )
     {
         return;
     }
 
-    const Layout layout = calculateLayout(
-        framebufferWidth,
-        framebufferHeight
-    );
+    const Layout layout =
+        calculateLayout(
+            framebufferWidth,
+            framebufferHeight
+        );
+
+    // ========================================================
+    // FRAMEBUFFER INITIALIZATION
+    // ========================================================
 
     glViewport(
         0,
@@ -143,6 +290,7 @@ void Interface::render(
     );
 
     glDisable(GL_SCISSOR_TEST);
+
     glDisable(GL_DEPTH_TEST);
 
     glDepthMask(GL_TRUE);
@@ -154,9 +302,16 @@ void Interface::render(
         1.0f
     );
 
-    glClear(GL_COLOR_BUFFER_BIT);
+    glClear(
+        GL_COLOR_BUFFER_BIT |
+        GL_DEPTH_BUFFER_BIT
+    );
 
     glEnable(GL_SCISSOR_TEST);
+
+    // ========================================================
+    // TOP PANEL
+    // ========================================================
 
     topPanel.render(
         layout.top,
@@ -167,6 +322,10 @@ void Interface::render(
         framebufferHeight
     );
 
+    // ========================================================
+    // BOTTOM PANEL
+    // ========================================================
+
     bottomPanel.render(
         layout.bottom,
         controls,
@@ -175,6 +334,10 @@ void Interface::render(
         framebufferWidth,
         framebufferHeight
     );
+
+    // ========================================================
+    // SIDE PANEL
+    // ========================================================
 
     sidePanel.render(
         layout.side,
@@ -189,7 +352,24 @@ void Interface::render(
         framebufferHeight
     );
 
-    mainPanel.render(layout.main);
+    // ========================================================
+    // MAIN PANEL
+    // ========================================================
+
+    mainPanel.render(
+        layout.main
+    );
+
+    // ========================================================
+    // RESTORE FRAMEBUFFER STATE
+    // ========================================================
 
     glDisable(GL_SCISSOR_TEST);
+
+    glViewport(
+        0,
+        0,
+        framebufferWidth,
+        framebufferHeight
+    );
 }

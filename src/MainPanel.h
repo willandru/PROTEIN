@@ -16,6 +16,7 @@
 class MainPanel
 {
 public:
+
     explicit MainPanel(
         const AtomicCatalog& catalog
     );
@@ -28,6 +29,10 @@ public:
     void render(
         const Rect& bounds
     ) const;
+
+    // ========================================================
+    // CAMERA
+    // ========================================================
 
     void rotateCamera(
         double deltaX,
@@ -46,6 +51,10 @@ public:
 
     void resetCamera();
 
+    // ========================================================
+    // GRID
+    // ========================================================
+
     GridDimensions getGridDimensions() const;
 
     bool setGridDimensions(
@@ -58,12 +67,23 @@ public:
         const GridVisibility& visibility
     );
 
+    // ========================================================
+    // ATOMIC VISUALIZATION
+    // ========================================================
+
     const AtomicRenderSettings&
         getAtomicRenderSettings() const;
 
     void setAtomicRenderSettings(
         const AtomicRenderSettings& settings
     );
+
+    const AtomicSpecies*
+        getSelectedSpecies() const noexcept;
+
+    // ========================================================
+    // ATOMIC SCENE
+    // ========================================================
 
     bool addAtom(
         int speciesId,
@@ -89,7 +109,16 @@ public:
     std::size_t getAtomCount() const;
 
 private:
+
+    // ========================================================
+    // CAMERA
+    // ========================================================
+
     Camera camera;
+
+    // ========================================================
+    // GRID
+    // ========================================================
 
     Grid grid;
 
@@ -97,11 +126,19 @@ private:
 
     GridVisibility gridVisibility;
 
+    // ========================================================
+    // ATOMIC SCENE
+    // ========================================================
+
     AtomicScene atomicScene;
 
     AtomRenderer atomRenderer;
 
     bool initialized = false;
+
+    // ========================================================
+    // SPATIAL VALIDATION
+    // ========================================================
 
     bool isInsideGrid(
         const glm::dvec3& position

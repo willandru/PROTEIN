@@ -1,3 +1,4 @@
+
 #include "Window.h"
 #include "Interface.h"
 #include "AtomicCatalog.h"
@@ -7,30 +8,20 @@
 #include <iostream>
 #include <string>
 
-namespace
-{
-    constexpr const char* DEFAULT_GEOMETRY_PATH =
-        "py/data/atomic_geometry.bin";
-}
-
 int main()
 {
     try
     {
+        // ====================================================
+        // ATOMIC DATA PATH
+        // ====================================================
+
         const std::string atomicDataPath =
             PROTEIN_ATOMIC_DATA_PATH;
 
-#ifdef PROTEIN_ATOMIC_GEOMETRY_PATH
-
-        const std::string geometryPath =
-            PROTEIN_ATOMIC_GEOMETRY_PATH;
-
-#else
-
-        const std::string geometryPath =
-            DEFAULT_GEOMETRY_PATH;
-
-#endif
+        // ====================================================
+        // ATOMIC CATALOG
+        // ====================================================
 
         AtomicCatalog catalog;
 
@@ -55,6 +46,10 @@ int main()
 
         catalog.printSummary();
 
+        // ====================================================
+        // WINDOW
+        // ====================================================
+
         Window window;
 
         if (!window.initialize())
@@ -65,28 +60,41 @@ int main()
             return EXIT_FAILURE;
         }
 
+        // ====================================================
+        // INTERFACE
+        // ====================================================
+
         Interface interface(
             window.getHandle(),
             catalog
         );
 
-        if (!interface.initialize(geometryPath))
+        if (!interface.initialize())
         {
             std::cerr
-                << "Interface initialization failed.\n"
-                << "Geometry path: "
-                << geometryPath
-                << '\n';
+                << "Interface initialization failed.\n";
 
             return EXIT_FAILURE;
         }
 
+        // ====================================================
+        // MAIN APPLICATION LOOP
+        // ====================================================
+
         while (!window.shouldClose())
         {
+            // ------------------------------------------------
+            // EVENTS
+            // ------------------------------------------------
+
             window.pollEvents();
 
             if (window.shouldClose())
                 break;
+
+            // ------------------------------------------------
+            // FRAMEBUFFER DIMENSIONS
+            // ------------------------------------------------
 
             int framebufferWidth = 0;
             int framebufferHeight = 0;
@@ -95,6 +103,10 @@ int main()
                 framebufferWidth,
                 framebufferHeight
             );
+
+            // ------------------------------------------------
+            // FRAMEBUFFER VALIDATION
+            // ------------------------------------------------
 
             if (!interface.isValidFramebuffer(
                 framebufferWidth,
@@ -108,6 +120,10 @@ int main()
                 continue;
             }
 
+            // ------------------------------------------------
+            // INPUT PROCESSING
+            // ------------------------------------------------
+
             interface.processInput(
                 framebufferWidth,
                 framebufferHeight
@@ -116,13 +132,25 @@ int main()
             if (window.shouldClose())
                 break;
 
+            // ------------------------------------------------
+            // RENDERING
+            // ------------------------------------------------
+
             interface.render(
                 framebufferWidth,
                 framebufferHeight
             );
 
+            // ------------------------------------------------
+            // BUFFER SWAP
+            // ------------------------------------------------
+
             window.swapBuffers();
         }
+
+        // ====================================================
+        // NORMAL TERMINATION
+        // ====================================================
 
         return EXIT_SUCCESS;
     }

@@ -21,10 +21,18 @@ enum class Control
 {
     None,
 
+    // ========================================================
+    // PANELS
+    // ========================================================
+
     TopToggle,
     BottomToggle,
     SideToggle,
     DragHandle,
+
+    // ========================================================
+    // SPACE AND GRID
+    // ========================================================
 
     SpaceTool,
     GridTool,
@@ -35,8 +43,10 @@ enum class Control
 
     GridXDecrease,
     GridXIncrease,
+
     GridYDecrease,
     GridYIncrease,
+
     GridZDecrease,
     GridZIncrease,
 
@@ -52,6 +62,10 @@ enum class Control
 
     GridReset,
     GridApply,
+
+    // ========================================================
+    // ATOMIC TOOLS
+    // ========================================================
 
     AtomsTool,
     AddAtomTool,
@@ -71,39 +85,6 @@ enum class Control
     SceneRow,
     SceneDelete,
 
-    VisualAtomicSphere,
-    VisualShells,
-    VisualSubshells,
-    VisualOrbitals,
-    VisualProbabilityCloud,
-    VisualTotalDensity,
-
-    VisualRadiusMean,
-    VisualRadius90,
-    VisualRadius95,
-    VisualRadius99,
-    VisualRadiusCovalent,
-    VisualRadiusVanDerWaals,
-
-    VisualShowNucleus,
-    VisualShowElectronMarkers,
-    VisualShowVacantOrbitals,
-    VisualShowSelection,
-
-    VisualNuclearScaleDecrease,
-    VisualNuclearScaleIncrease,
-
-    VisualSurfaceOpacityDecrease,
-    VisualSurfaceOpacityIncrease,
-
-    VisualCloudOpacityDecrease,
-    VisualCloudOpacityIncrease,
-
-    VisualPointSizeDecrease,
-    VisualPointSizeIncrease,
-
-    VisualReset,
-
     AtomEditTab,
     AtomElectronicTab,
 
@@ -121,8 +102,340 @@ enum class Control
     AtomStep2,
     AtomStep10,
 
-    AtomResetPosition
+    AtomResetPosition,
+
+    // ========================================================
+    // ATOMIC VISUALIZATION
+    // ========================================================
+
+    VisualBegin,
+
+    VisualAtomicSphere,
+    VisualOrbitals,
+    VisualProbabilityCloud,
+    VisualTotalDensity,
+
+    // ========================================================
+    // ATOMIC SPHERE
+    // ========================================================
+
+    VisualSphereClassic,
+    VisualSphereChemical,
+    VisualSphereOutline,
+    VisualSphereGlass,
+
+    VisualRadiusMean,
+    VisualRadiusRMS,
+    VisualRadius90,
+    VisualRadius95,
+    VisualRadius99,
+    VisualRadiusCovalent,
+    VisualRadiusVanDerWaals,
+
+    VisualSphereColorCPK,
+    VisualSphereColorProcedural,
+    VisualSphereColorCustom,
+
+    VisualSphereOpacityDecrease,
+    VisualSphereOpacityIncrease,
+
+    VisualSphereReset,
+
+    // ========================================================
+    // ATOMIC ORBITALS
+    // ========================================================
+
+    VisualOrbitalsSurface,
+    VisualOrbitalsOutline,
+    VisualOrbitalsWireframe,
+
+    VisualOrbitalsColorPhase,
+    VisualOrbitalsColorShell,
+    VisualOrbitalsColorSubshell,
+    VisualOrbitalsColorCPK,
+    VisualOrbitalsColorCustom,
+
+    VisualOrbitalsShowOccupied,
+    VisualOrbitalsShowVacant,
+    VisualOrbitalsLighting,
+
+    VisualOrbitalsOpacityDecrease,
+    VisualOrbitalsOpacityIncrease,
+
+    VisualOrbitalsVacantOpacityDecrease,
+    VisualOrbitalsVacantOpacityIncrease,
+
+    VisualOrbitalsLineWidthDecrease,
+    VisualOrbitalsLineWidthIncrease,
+
+    VisualOrbitalsShowAll,
+    VisualOrbitalsHideAll,
+
+    VisualOrbitalsReset,
+
+    // ========================================================
+    // PROBABILITY CLOUD
+    // ========================================================
+
+    VisualCloudQuantum,
+    VisualCloudNebula,
+    VisualCloudEnergy,
+
+    VisualCloudColorOrbital,
+    VisualCloudColorShell,
+    VisualCloudColorSubshell,
+    VisualCloudColorCPK,
+    VisualCloudColorCustom,
+
+    VisualCloudPaletteThermal,
+    VisualCloudPalettePlasma,
+    VisualCloudPaletteViridis,
+    VisualCloudPaletteOcean,
+
+    VisualCloudPointSizeDecrease,
+    VisualCloudPointSizeIncrease,
+
+    VisualCloudOpacityDecrease,
+    VisualCloudOpacityIncrease,
+
+    VisualCloudBrightnessDecrease,
+    VisualCloudBrightnessIncrease,
+
+    VisualCloudContrastDecrease,
+    VisualCloudContrastIncrease,
+
+    VisualCloudSampleFractionDecrease,
+    VisualCloudSampleFractionIncrease,
+
+    VisualCloudGlowDecrease,
+    VisualCloudGlowIncrease,
+
+    VisualCloudHaloSizeDecrease,
+    VisualCloudHaloSizeIncrease,
+
+    VisualCloudLogarithmic,
+
+    VisualCloudShowAll,
+    VisualCloudHideAll,
+
+    VisualCloudResetSkin,
+    VisualCloudReset,
+
+    // ========================================================
+    // TOTAL ELECTRONIC DENSITY
+    // ========================================================
+
+    VisualDensityIsosurface,
+    VisualDensityMultilayer,
+    VisualDensityVolumetric,
+    VisualDensityCrossSection,
+
+    VisualDensityPaletteThermal,
+    VisualDensityPaletteViridis,
+    VisualDensityPaletteOcean,
+    VisualDensityPalettePlasma,
+    VisualDensityPaletteMonochrome,
+    VisualDensityPaletteCPK,
+    VisualDensityPaletteCustom,
+
+    VisualDensityQualityLow,
+    VisualDensityQualityMedium,
+    VisualDensityQualityHigh,
+    VisualDensityQualityUltra,
+
+    VisualDensityThresholdDecrease,
+    VisualDensityThresholdIncrease,
+
+    VisualDensityMinThresholdDecrease,
+    VisualDensityMinThresholdIncrease,
+
+    VisualDensityMaxThresholdDecrease,
+    VisualDensityMaxThresholdIncrease,
+
+    VisualDensityOpacityDecrease,
+    VisualDensityOpacityIncrease,
+
+    VisualDensityLayersDecrease,
+    VisualDensityLayersIncrease,
+
+    VisualDensityContrastDecrease,
+    VisualDensityContrastIncrease,
+
+    VisualDensityBrightnessDecrease,
+    VisualDensityBrightnessIncrease,
+
+    VisualDensityAbsorptionDecrease,
+    VisualDensityAbsorptionIncrease,
+
+    VisualDensityLighting,
+    VisualDensityLogarithmic,
+
+    VisualDensityPlaneXY,
+    VisualDensityPlaneXZ,
+    VisualDensityPlaneYZ,
+
+    VisualDensitySectionPositionDecrease,
+    VisualDensitySectionPositionIncrease,
+
+    VisualDensityShowContours,
+
+    VisualDensityContourCountDecrease,
+    VisualDensityContourCountIncrease,
+
+    VisualDensityResetSkin,
+    VisualDensityReset,
+
+    // ========================================================
+    // ATOMIC NUCLEUS
+    // ========================================================
+
+    VisualShowNucleus,
+
+    VisualNucleusNucleons,
+    VisualNucleusCompact,
+    VisualNucleusLuminous,
+
+    VisualNuclearScaleDecrease,
+    VisualNuclearScaleIncrease,
+
+    VisualNucleusOpacityDecrease,
+    VisualNucleusOpacityIncrease,
+
+    VisualNucleusShowProtons,
+    VisualNucleusShowNeutrons,
+
+    VisualNucleusLighting,
+
+    VisualNucleonScaleDecrease,
+    VisualNucleonScaleIncrease,
+
+    VisualNucleusShininessDecrease,
+    VisualNucleusShininessIncrease,
+
+    VisualNucleusBrightnessDecrease,
+    VisualNucleusBrightnessIncrease,
+
+    VisualNucleusGlowDecrease,
+    VisualNucleusGlowIncrease,
+
+    VisualNucleusHaloScaleDecrease,
+    VisualNucleusHaloScaleIncrease,
+
+    VisualNucleusResetSkin,
+    VisualNucleusReset,
+
+    // ========================================================
+    // SELECTION INDICATOR
+    // ========================================================
+
+    VisualShowSelection,
+
+    VisualSelectionOpacityDecrease,
+    VisualSelectionOpacityIncrease,
+
+    VisualSelectionLineWidthDecrease,
+    VisualSelectionLineWidthIncrease,
+
+    VisualSelectionRadiusDecrease,
+    VisualSelectionRadiusIncrease,
+
+    VisualSelectionReset,
+
+    // ========================================================
+    // COLOR EDITOR
+    // ========================================================
+
+    VisualColorRedDecrease,
+    VisualColorRedIncrease,
+
+    VisualColorGreenDecrease,
+    VisualColorGreenIncrease,
+
+    VisualColorBlueDecrease,
+    VisualColorBlueIncrease,
+
+    VisualColorTargetPrevious,
+    VisualColorTargetNext,
+
+    // ========================================================
+    // ELECTRONIC VISIBILITY
+    // ========================================================
+
+    VisualShell1,
+    VisualShell2,
+    VisualShell3,
+    VisualShell4,
+    VisualShell5,
+    VisualShell6,
+    VisualShell7,
+
+    VisualSubshellS,
+    VisualSubshellP,
+    VisualSubshellD,
+    VisualSubshellF,
+    VisualSubshellG,
+    VisualSubshellH,
+    VisualSubshellI,
+
+    // Reserved range for individual orbital controls.
+    //
+    // For n = 1...7:
+    //
+    // Sum(n^2) = 140 orbital identities.
+
+    VisualOrbitalFirst,
+
+    VisualOrbitalLast =
+        static_cast<int>(VisualOrbitalFirst) + 139,
+
+    // ========================================================
+    // VISUALIZATION SECTIONS
+    // ========================================================
+
+    VisualRepresentationSection,
+    VisualAppearanceSection,
+    VisualElectronicSection,
+    VisualNucleusSection,
+    VisualSelectionSection,
+
+    VisualScrollUp,
+    VisualScrollDown,
+
+    VisualResetCurrentMode,
+    VisualReset,
+
+    VisualEnd
 };
+
+// ============================================================
+// CONTROL CLASSIFICATION
+// ============================================================
+
+constexpr bool isVisualizationControl(
+    Control control
+) noexcept
+{
+    return
+        static_cast<int>(control) >
+            static_cast<int>(Control::VisualBegin) &&
+        static_cast<int>(control) <
+            static_cast<int>(Control::VisualEnd);
+}
+
+constexpr bool isIndividualOrbitalControl(
+    Control control
+) noexcept
+{
+    return
+        static_cast<int>(control) >=
+            static_cast<int>(Control::VisualOrbitalFirst) &&
+        static_cast<int>(control) <=
+            static_cast<int>(Control::VisualOrbitalLast);
+}
+
+// ============================================================
+// RECTANGLE
+// ============================================================
 
 struct Rect
 {
@@ -132,6 +445,7 @@ struct Rect
     int height = 0;
 
     int centerX() const;
+
     int centerY() const;
 
     bool contains(
@@ -139,16 +453,27 @@ struct Rect
         double mouseY
     ) const;
 
-    bool contains(const Rect& other) const;
+    bool contains(
+        const Rect& other
+    ) const;
 
     Rect inset(int margin) const;
 };
 
+// ============================================================
+// CONTROL STATE
+// ============================================================
+
 struct ControlState
 {
     Control hovered = Control::None;
+
     Control pressed = Control::None;
 };
+
+// ============================================================
+// PANEL GRAPHICS
+// ============================================================
 
 namespace Panel
 {
@@ -171,13 +496,23 @@ namespace Panel
 
     struct ButtonStyle
     {
-        Color border{0.29f, 0.29f, 0.31f};
-
-        Color selectedBorder{
-            0.39f, 0.57f, 0.77f
+        Color border{
+            0.29f,
+            0.29f,
+            0.31f
         };
 
-        Color text{0.90f, 0.90f, 0.90f};
+        Color selectedBorder{
+            0.39f,
+            0.57f,
+            0.77f
+        };
+
+        Color text{
+            0.90f,
+            0.90f,
+            0.90f
+        };
 
         float normalShade = 0.17f;
         float hoveredShade = 0.27f;
@@ -193,7 +528,17 @@ namespace Panel
         float baselineOffset = 7.0f;
     };
 
-    void setClip(const Rect& bounds);
+    // ========================================================
+    // CLIPPING
+    // ========================================================
+
+    void setClip(
+        const Rect& bounds
+    );
+
+    // ========================================================
+    // GRAPHICAL PRIMITIVES
+    // ========================================================
 
     void renderRectangle(
         const Rect& bounds,
@@ -208,8 +553,10 @@ namespace Panel
     );
 
     void renderLine(
-        int x0, int y0,
-        int x1, int y1,
+        int x0,
+        int y0,
+        int x1,
+        int y1,
         int thickness,
         const Color& color
     );
@@ -238,6 +585,10 @@ namespace Panel
         const Color& color
     );
 
+    // ========================================================
+    // TEXT
+    // ========================================================
+
     void renderText(
         const TextContext& context,
         const std::string& value,
@@ -245,7 +596,9 @@ namespace Panel
         float y,
         float size,
         const Color& color = {
-            0.90f, 0.90f, 0.90f
+            0.90f,
+            0.90f,
+            0.90f
         }
     );
 
@@ -264,7 +617,9 @@ namespace Panel
         float size,
         float availableWidth,
         const Color& color = {
-            0.90f, 0.90f, 0.90f
+            0.90f,
+            0.90f,
+            0.90f
         }
     );
 
@@ -275,9 +630,15 @@ namespace Panel
         float size,
         float baseline,
         const Color& color = {
-            0.90f, 0.90f, 0.90f
+            0.90f,
+            0.90f,
+            0.90f
         }
     );
+
+    // ========================================================
+    // BUTTONS
+    // ========================================================
 
     Color renderButtonBackground(
         const Rect& bounds,
@@ -297,6 +658,10 @@ namespace Panel
         const ButtonStyle& style = ButtonStyle{}
     );
 
+    // ========================================================
+    // INPUT FIELDS
+    // ========================================================
+
     void renderField(
         const TextContext& context,
         const Rect& bounds,
@@ -307,11 +672,19 @@ namespace Panel
         bool centered = false
     );
 
+    // ========================================================
+    // CONTROL BACKGROUNDS
+    // ========================================================
+
     float renderControlBackground(
         const Rect& bounds,
         Control control,
         const ControlState& state
     );
+
+    // ========================================================
+    // NAVIGATION
+    // ========================================================
 
     void renderChevron(
         const Rect& bounds,
@@ -325,6 +698,10 @@ namespace Panel
         Direction direction,
         const ControlState& state
     );
+
+    // ========================================================
+    // SWITCHES
+    // ========================================================
 
     void renderSwitch(
         const Rect& bounds,

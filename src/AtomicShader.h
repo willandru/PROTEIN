@@ -1,79 +1,114 @@
-
 #pragma once
 
 #include <glm/glm.hpp>
 
+#include <string>
+#include <unordered_map>
+
 class AtomicShader
 {
 public:
-    struct Parameters
-    {
-        glm::mat4 model{1.0f};
-        glm::vec4 color{1.0f};
-
-        float opacity = 1.0f;
-        float pointSize = 1.0f;
-
-        bool pointMode = false;
-        bool lighting = false;
-        bool usePhase = false;
-        bool reverseNormal = false;
-
-        bool contourMode = false;
-        float contourWidth = 1.5f;
-    };
-
     AtomicShader() = default;
     ~AtomicShader();
 
     AtomicShader(const AtomicShader&) = delete;
-    AtomicShader& operator=(const AtomicShader&) = delete;
 
-    bool initialize();
+    AtomicShader& operator=(
+        const AtomicShader&
+    ) = delete;
+
+    AtomicShader(
+        AtomicShader&& other
+    ) noexcept;
+
+    AtomicShader& operator=(
+        AtomicShader&& other
+    ) noexcept;
+
+    bool initialize(
+        const char* vertexSource,
+        const char* fragmentSource,
+        const char* geometrySource = nullptr
+    );
 
     void bind() const noexcept;
+
+    static void unbind() noexcept;
+
     void clear() noexcept;
 
     bool isValid() const noexcept;
 
-    void setViewProjection(
-        const glm::mat4& matrix
+    unsigned int getProgram() const noexcept;
+
+    int getUniformLocation(
+        const std::string& name
+    ) const;
+
+    // Scalar uniforms.
+
+    void setBool(
+        int location,
+        bool value
     ) const noexcept;
 
-    void apply(
-        const Parameters& parameters
+    void setInt(
+        int location,
+        int value
+    ) const noexcept;
+
+    void setFloat(
+        int location,
+        float value
+    ) const noexcept;
+
+    // Vector uniforms.
+
+    void setVec2(
+        int location,
+        const glm::vec2& value
+    ) const noexcept;
+
+    void setVec3(
+        int location,
+        const glm::vec3& value
+    ) const noexcept;
+
+    void setVec4(
+        int location,
+        const glm::vec4& value
+    ) const noexcept;
+
+    // Matrix uniforms.
+
+    void setMat3(
+        int location,
+        const glm::mat3& value
+    ) const noexcept;
+
+    void setMat4(
+        int location,
+        const glm::mat4& value
     ) const noexcept;
 
 private:
-    struct Locations
-    {
-        int viewProjection = -1;
-        int viewOrigin = -1;
-
-        int model = -1;
-        int normalMatrix = -1;
-
-        int color = -1;
-        int opacity = -1;
-        int pointSize = -1;
-
-        int pointMode = -1;
-        int lighting = -1;
-        int usePhase = -1;
-        int reverseNormal = -1;
-
-        int contourMode = -1;
-        int contourWidth = -1;
-    };
-
     unsigned int program = 0;
 
-    Locations locations;
+    mutable std::unordered_map<
+        std::string,
+        int
+    > uniformLocations;
 
     static unsigned int compile(
         unsigned int type,
         const char* source
     );
 
-    void locateUniforms() noexcept;
+    static bool link(
+        unsigned int program
+    );
+
+    static const char* getShaderTypeName(
+        unsigned int type
+    ) noexcept;
 };

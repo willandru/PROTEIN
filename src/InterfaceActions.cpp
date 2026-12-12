@@ -2,16 +2,26 @@
 
 #include <GLFW/glfw3.h>
 
+// ============================================================
+// TOOL CLASSIFICATION
+// ============================================================
+
 bool Interface::isAtomTool(Tool tool) noexcept
 {
     return tool == Tool::AddAtom ||
            tool == Tool::EditAtom;
 }
 
+// ============================================================
+// SCENE SELECTION
+// ============================================================
+
 void Interface::synchronizeSelection(bool openEditor)
 {
     const auto* instance =
         mainPanel.getScene().getSelectedAtom();
+
+    synchronizeVisualizationSpecies();
 
     if (instance)
     {
@@ -20,27 +30,38 @@ void Interface::synchronizeSelection(bool openEditor)
             clearFocus();
 
             tools.selectEditAtom();
+
             atomSettings.beginEdit(*instance);
+
             sidePanel.expand();
         }
         else if (
             tools.selected == Tool::EditAtom &&
-            atomSettings.getEditingId() != instance->instance_id
+            atomSettings.getEditingId() !=
+                instance->instance_id
         )
         {
             atomSettings.beginEdit(*instance);
         }
     }
-    else if (tools.selected == Tool::EditAtom)
+    else
     {
-        atomSettings.beginAdd();
-        tools.clearTool();
+        if (tools.selected == Tool::EditAtom)
+        {
+            atomSettings.beginAdd();
+
+            tools.clearTool();
+        }
     }
 
     int width = 0;
     int height = 0;
 
-    glfwGetFramebufferSize(window, &width, &height);
+    glfwGetFramebufferSize(
+        window,
+        &width,
+        &height
+    );
 
     if (!isValidFramebuffer(width, height))
         return;
@@ -51,16 +72,22 @@ void Interface::synchronizeSelection(bool openEditor)
     );
 }
 
+// ============================================================
+// DELETE SELECTED ATOM
+// ============================================================
+
 void Interface::deleteSelected()
 {
     auto& scene = mainPanel.getScene();
 
-    const std::uint64_t id = scene.getSelectedId();
+    const std::uint64_t id =
+        scene.getSelectedId();
 
     if (id == 0)
         return;
 
     resetMouseInteraction();
+
     clearFocus();
 
     scene.removeAtom(id);
@@ -68,61 +95,138 @@ void Interface::deleteSelected()
     synchronizeSelection();
 }
 
+// ============================================================
+// CONTROL ACTIVATION
+// ============================================================
+
 void Interface::activateControl(Control control)
 {
+    if (control == Control::None)
+        return;
+
+    // ========================================================
+    // DYNAMIC VISUALIZATION CONTROLS
+    // ========================================================
+
+    if (
+        VisualizationSettings::isVisualizationControl(
+            control
+        )
+    )
+    {
+        if (
+            tools.selected != Tool::Visualization ||
+            sidePanel.isCollapsed()
+        )
+        {
+            return;
+        }
+
+        clearFocus();
+
+        if (visualizationSettings.activate(control))
+        {
+            mainPanel.setAtomicRenderSettings(
+                visualizationSettings.getSettings()
+            );
+
+            visualizationSettings.load(
+                mainPanel.getAtomicRenderSettings()
+            );
+        }
+
+        return;
+    }
+
+    // ========================================================
+    // ATOM MOVEMENT
+    // ========================================================
+
     if (AtomSettings::isMovementControl(control))
     {
         moveAtomPosition(control);
+
         return;
     }
+
+    // ========================================================
+    // ATOM MOVEMENT STEP
+    // ========================================================
 
     if (AtomSettings::isStepControl(control))
     {
         if (isAtomTool(tools.selected))
         {
             gridSettings.clearFocus();
+
             atomSettings.activate(control);
         }
 
         return;
     }
 
+    // ========================================================
+    // STATIC CONTROLS
+    // ========================================================
+
     switch (control)
     {
+        // ====================================================
+        // PANELS
+        // ====================================================
+
         case Control::TopToggle:
 
             topPanel.toggle();
+
             break;
 
         case Control::BottomToggle:
 
             bottomPanel.toggle();
+
             synchronizeSelection();
+
             break;
 
         case Control::SideToggle:
 
             sidePanel.toggle();
+
             clearFocus();
+
             break;
+
+        // ====================================================
+        // TOOL GROUPS
+        // ====================================================
 
         case Control::SpaceTool:
 
             clearFocus();
+
             tools.toggleSpace();
+
             break;
 
         case Control::AtomsTool:
 
             clearFocus();
+
             tools.toggleAtoms();
+
             break;
+
+        // ====================================================
+        // GRID TOOL
+        // ====================================================
 
         case Control::GridTool:
 
             clearFocus();
 
             tools.selectGrid();
+
             sidePanel.expand();
 
             gridSettings.load(
@@ -134,6 +238,10 @@ void Interface::activateControl(Control control)
             );
 
             break;
+
+        // ====================================================
+        // GRID DIMENSIONS
+        // ====================================================
 
         case Control::GridX:
         case Control::GridY:
@@ -154,9 +262,14 @@ void Interface::activateControl(Control control)
         case Control::GridPreset100:
 
             atomSettings.clearFocus();
+
             gridSettings.activate(control);
 
             break;
+
+        // ====================================================
+        // GRID VISIBILITY
+        // ====================================================
 
         case Control::GridShowAxes:
         case Control::GridShowCenter:
@@ -165,6 +278,7 @@ void Interface::activateControl(Control control)
         case Control::GridReset:
 
             atomSettings.clearFocus();
+
             gridSettings.activate(control);
 
             mainPanel.setGridVisibility(
@@ -176,7 +290,12 @@ void Interface::activateControl(Control control)
         case Control::GridApply:
 
             applyGridSettings();
+
             break;
+
+        // ====================================================
+        // ADD ATOM TOOL
+        // ====================================================
 
         case Control::AddAtomTool:
 
@@ -185,12 +304,18 @@ void Interface::activateControl(Control control)
             mainPanel.getScene().clearSelection();
 
             tools.selectAddAtom();
+
             atomSettings.beginAdd();
+
             sidePanel.expand();
 
             synchronizeSelection();
 
             break;
+
+        // ====================================================
+        // VISUALIZATION TOOL
+        // ====================================================
 
         case Control::VisualizationTool:
 
@@ -202,61 +327,49 @@ void Interface::activateControl(Control control)
                 mainPanel.getAtomicRenderSettings()
             );
 
+            synchronizeVisualizationSpecies();
+
+            visualizationSettings.resetScroll();
+
             sidePanel.expand();
 
             break;
 
-        case Control::VisualAtomicSphere:
-        case Control::VisualShells:
-        case Control::VisualSubshells:
-        case Control::VisualOrbitals:
-        case Control::VisualProbabilityCloud:
-        case Control::VisualTotalDensity:
-
-        case Control::VisualRadiusMean:
-        case Control::VisualRadius90:
-        case Control::VisualRadius95:
-        case Control::VisualRadius99:
-        case Control::VisualRadiusCovalent:
-        case Control::VisualRadiusVanDerWaals:
-
-        case Control::VisualShowNucleus:
-        case Control::VisualShowElectronMarkers:
-        case Control::VisualShowVacantOrbitals:
-        case Control::VisualShowSelection:
-
-        case Control::VisualNuclearScaleDecrease:
-        case Control::VisualNuclearScaleIncrease:
-
-        case Control::VisualSurfaceOpacityDecrease:
-        case Control::VisualSurfaceOpacityIncrease:
-
-        case Control::VisualCloudOpacityDecrease:
-        case Control::VisualCloudOpacityIncrease:
-
-        case Control::VisualPointSizeDecrease:
-        case Control::VisualPointSizeIncrease:
-
-        case Control::VisualReset:
-
-            if (tools.selected == Tool::Visualization &&
-                visualizationSettings.activate(control))
-            {
-                mainPanel.setAtomicRenderSettings(
-                    visualizationSettings.getSettings()
-                );
-
-                visualizationSettings.load(
-                    mainPanel.getAtomicRenderSettings()
-                );
-            }
-
-            break;
+        // ====================================================
+        // SCENE MANAGEMENT
+        // ====================================================
 
         case Control::SceneDelete:
 
             deleteSelected();
+
             break;
+
+        case Control::SceneRow:
+        {
+            if (pressedInstance == 0)
+                break;
+
+            clearFocus();
+
+            if (
+                mainPanel.getScene().selectAtom(
+                    pressedInstance
+                )
+            )
+            {
+                const bool openEditor =
+                    tools.selected != Tool::Visualization;
+
+                synchronizeSelection(openEditor);
+            }
+
+            break;
+        }
+
+        // ====================================================
+        // ATOMIC SETTINGS
+        // ====================================================
 
         case Control::AtomPrevious:
         case Control::AtomNext:
@@ -272,6 +385,7 @@ void Interface::activateControl(Control control)
             if (isAtomTool(tools.selected))
             {
                 gridSettings.clearFocus();
+
                 atomSettings.activate(control);
             }
 
@@ -280,27 +394,13 @@ void Interface::activateControl(Control control)
         case Control::AtomResetPosition:
 
             resetAtomPosition();
+
             break;
 
         case Control::AtomAdd:
         case Control::AtomApply:
 
             applyAtomSettings();
-            break;
-
-        case Control::SceneRow:
-
-            if (pressedInstance != 0)
-            {
-                clearFocus();
-
-                if (mainPanel.getScene().selectAtom(
-                    pressedInstance
-                ))
-                {
-                    synchronizeSelection(true);
-                }
-            }
 
             break;
 
@@ -309,6 +409,10 @@ void Interface::activateControl(Control control)
             break;
     }
 }
+
+// ============================================================
+// APPLY GRID SETTINGS
+// ============================================================
 
 void Interface::applyGridSettings()
 {
@@ -353,12 +457,17 @@ void Interface::applyGridSettings()
     );
 }
 
+// ============================================================
+// APPLY ATOM SETTINGS
+// ============================================================
+
 void Interface::applyAtomSettings()
 {
     if (!isAtomTool(tools.selected))
         return;
 
     int speciesId = 0;
+
     glm::dvec3 position(0.0);
 
     atomSettings.clearFocus();
@@ -376,16 +485,17 @@ void Interface::applyAtomSettings()
     const bool editing =
         tools.selected == Tool::EditAtom;
 
-    const bool success = editing
-        ? mainPanel.updateAtom(
-            atomSettings.getEditingId(),
-            speciesId,
-            position
-        )
-        : mainPanel.addAtom(
-            speciesId,
-            position
-        );
+    const bool success =
+        editing
+            ? mainPanel.updateAtom(
+                atomSettings.getEditingId(),
+                speciesId,
+                position
+            )
+            : mainPanel.addAtom(
+                speciesId,
+                position
+            );
 
     if (!success)
     {
@@ -405,34 +515,47 @@ void Interface::applyAtomSettings()
             );
 
         if (instance)
+        {
             atomSettings.beginEdit(*instance);
+        }
     }
 
     synchronizeSelection();
 
     atomSettings.setStatus(
-        editing ? "Atom updated." : "Atom added.",
+        editing
+            ? "Atom updated."
+            : "Atom added.",
         false
     );
 }
 
+// ============================================================
+// ATOM MOVEMENT
+// ============================================================
+
 bool Interface::moveAtomPosition(Control control)
 {
-    if (!isAtomTool(tools.selected) ||
+    if (
+        !isAtomTool(tools.selected) ||
         sidePanel.isCollapsed() ||
         atomSettings.getTab() != AtomSettings::Tab::Edit ||
-        !AtomSettings::isMovementControl(control))
+        !AtomSettings::isMovementControl(control)
+    )
     {
         return false;
     }
 
     int speciesId = 0;
+
     glm::dvec3 previousPosition(0.0);
 
-    if (!atomSettings.getAtom(
-        speciesId,
-        previousPosition
-    ))
+    if (
+        !atomSettings.getAtom(
+            speciesId,
+            previousPosition
+        )
+    )
     {
         atomSettings.setStatus(
             "Invalid species or position.",
@@ -450,16 +573,23 @@ bool Interface::moveAtomPosition(Control control)
     return commitAtomPosition(previousPosition);
 }
 
+// ============================================================
+// RESET ATOM POSITION
+// ============================================================
+
 bool Interface::resetAtomPosition()
 {
-    if (!isAtomTool(tools.selected) ||
+    if (
+        !isAtomTool(tools.selected) ||
         sidePanel.isCollapsed() ||
-        atomSettings.getTab() != AtomSettings::Tab::Edit)
+        atomSettings.getTab() != AtomSettings::Tab::Edit
+    )
     {
         return false;
     }
 
     int speciesId = 0;
+
     glm::dvec3 previousPosition(0.0);
 
     const bool previousValid =
@@ -468,8 +598,10 @@ bool Interface::resetAtomPosition()
             previousPosition
         );
 
-    if (!previousValid &&
-        tools.selected == Tool::EditAtom)
+    if (
+        !previousValid &&
+        tools.selected == Tool::EditAtom
+    )
     {
         const auto* instance =
             mainPanel.getScene().findAtom(
@@ -506,16 +638,23 @@ bool Interface::resetAtomPosition()
     return commitAtomPosition(previousPosition);
 }
 
+// ============================================================
+// COMMIT ATOM POSITION
+// ============================================================
+
 bool Interface::commitAtomPosition(
     const glm::dvec3& previousPosition
 )
 {
     int speciesId = 0;
+
     glm::dvec3 position(0.0);
 
     if (!atomSettings.getAtom(speciesId, position))
     {
-        atomSettings.restorePosition(previousPosition);
+        atomSettings.restorePosition(
+            previousPosition
+        );
 
         atomSettings.setStatus(
             "Invalid species or position.",
@@ -528,6 +667,7 @@ bool Interface::commitAtomPosition(
     if (tools.selected == Tool::AddAtom)
     {
         atomSettings.setStatus("", false);
+
         return true;
     }
 
@@ -542,7 +682,9 @@ bool Interface::commitAtomPosition(
 
     if (!instance)
     {
-        atomSettings.restorePosition(previousPosition);
+        atomSettings.restorePosition(
+            previousPosition
+        );
 
         atomSettings.setStatus(
             "Atom not available.",
@@ -552,21 +694,23 @@ bool Interface::commitAtomPosition(
         return false;
     }
 
-    // Movement modifies position, not atomic species.
-
     const int currentSpeciesId =
         instance->species_id;
 
     const glm::dvec3 currentPosition =
         instance->position;
 
-    if (!mainPanel.updateAtom(
-        id,
-        currentSpeciesId,
-        position
-    ))
+    if (
+        !mainPanel.updateAtom(
+            id,
+            currentSpeciesId,
+            position
+        )
+    )
     {
-        atomSettings.restorePosition(currentPosition);
+        atomSettings.restorePosition(
+            currentPosition
+        );
 
         atomSettings.setStatus(
             "Position outside grid.",

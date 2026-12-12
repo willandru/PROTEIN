@@ -1,90 +1,143 @@
 #include "Interface.h"
 
+// ============================================================
+// FRAMEBUFFER VALIDATION
+// ============================================================
+
 bool Interface::isValidFramebuffer(
     int width,
     int height
-) const
+) const noexcept
 {
-    return width >
-               SidePanel::EXPANDED_WIDTH + PANEL_GAP &&
-           height >
-               TopPanel::EXPANDED_HEIGHT +
-               BottomPanel::EXPANDED_HEIGHT +
-               2 * PANEL_GAP;
+    return
+        width >
+            SidePanel::EXPANDED_WIDTH +
+            PANEL_GAP &&
+
+        height >
+            TopPanel::EXPANDED_HEIGHT +
+            BottomPanel::EXPANDED_HEIGHT +
+            2 * PANEL_GAP;
 }
 
+// ============================================================
+// INTERFACE LAYOUT
+// ============================================================
+
 Interface::Layout Interface::calculateLayout(
-    int width,
-    int height
+    int framebufferWidth,
+    int framebufferHeight
 ) const
 {
     Layout layout{};
 
-    const int topHeight = topPanel.getHeight();
-    const int bottomHeight = bottomPanel.getHeight();
-    const int sideWidth = sidePanel.getWidth();
+    if (
+        !isValidFramebuffer(
+            framebufferWidth,
+            framebufferHeight
+        )
+    )
+    {
+        return layout;
+    }
 
-    const int middleY =
+    const int topHeight =
+        topPanel.getHeight();
+
+    const int bottomHeight =
+        bottomPanel.getHeight();
+
+    const int sideWidth =
+        sidePanel.getWidth();
+
+    // ========================================================
+    // TOP PANEL
+    // ========================================================
+
+    layout.top = {
+        0,
+        framebufferHeight - topHeight,
+        framebufferWidth,
+        topHeight
+    };
+
+    // ========================================================
+    // BOTTOM PANEL
+    // ========================================================
+
+    layout.bottom = {
+        0,
+        0,
+        framebufferWidth,
+        bottomHeight
+    };
+
+    // ========================================================
+    // CENTRAL AVAILABLE AREA
+    // ========================================================
+
+    const int centralY =
         bottomHeight + PANEL_GAP;
 
-    const int middleHeight =
-        height -
+    const int centralHeight =
+        framebufferHeight -
         topHeight -
         bottomHeight -
         2 * PANEL_GAP;
 
     const int mainWidth =
-        width - sideWidth - PANEL_GAP;
+        framebufferWidth -
+        sideWidth -
+        PANEL_GAP;
 
-    layout.top = {
-        0,
-        height - topHeight,
-        width,
-        topHeight
-    };
-
-    layout.bottom = {
-        0,
-        0,
-        width,
-        bottomHeight
-    };
+    // ========================================================
+    // LEFT SIDE PANEL
+    // ========================================================
 
     if (sidePanel.isOnLeft())
     {
         layout.side = {
             0,
-            middleY,
+            centralY,
             sideWidth,
-            middleHeight
+            centralHeight
         };
 
         layout.main = {
             sideWidth + PANEL_GAP,
-            middleY,
+            centralY,
             mainWidth,
-            middleHeight
+            centralHeight
         };
     }
+
+    // ========================================================
+    // RIGHT SIDE PANEL
+    // ========================================================
+
     else
     {
-        layout.side = {
-            width - sideWidth,
-            middleY,
-            sideWidth,
-            middleHeight
-        };
-
         layout.main = {
             0,
-            middleY,
+            centralY,
             mainWidth,
-            middleHeight
+            centralHeight
+        };
+
+        layout.side = {
+            framebufferWidth - sideWidth,
+            centralY,
+            sideWidth,
+            centralHeight
         };
     }
 
     return layout;
 }
+
+// ============================================================
+// CONTROL DETECTION
+// ============================================================
 
 Control Interface::detectControl(
     const Layout& layout,
@@ -92,7 +145,16 @@ Control Interface::detectControl(
     double mouseY
 ) const
 {
-    if (layout.top.contains(mouseX, mouseY))
+    // ========================================================
+    // TOP PANEL
+    // ========================================================
+
+    if (
+        layout.top.contains(
+            mouseX,
+            mouseY
+        )
+    )
     {
         return topPanel.detectControl(
             layout.top,
@@ -102,7 +164,16 @@ Control Interface::detectControl(
         );
     }
 
-    if (layout.bottom.contains(mouseX, mouseY))
+    // ========================================================
+    // BOTTOM PANEL
+    // ========================================================
+
+    if (
+        layout.bottom.contains(
+            mouseX,
+            mouseY
+        )
+    )
     {
         return bottomPanel.detectControl(
             layout.bottom,
@@ -112,51 +183,107 @@ Control Interface::detectControl(
         );
     }
 
-    if (!layout.side.contains(mouseX, mouseY))
-        return Control::None;
+    // ========================================================
+    // SIDE PANEL VALIDATION
+    // ========================================================
 
-    if (sidePanel.getToggleRect(layout.side)
-        .contains(mouseX, mouseY))
+    if (
+        !layout.side.contains(
+            mouseX,
+            mouseY
+        )
+    )
+    {
+        return Control::None;
+    }
+
+    // ========================================================
+    // SIDE PANEL TOGGLE
+    // ========================================================
+
+    if (
+        sidePanel.getToggleRect(
+            layout.side
+        ).contains(
+            mouseX,
+            mouseY
+        )
+    )
     {
         return Control::SideToggle;
     }
 
-    if (sidePanel.getHandleRect(layout.side)
-        .contains(mouseX, mouseY))
+    // ========================================================
+    // COLLAPSED SIDE PANEL
+    // ========================================================
+
+    if (sidePanel.isCollapsed())
+    {
+        return Control::None;
+    }
+
+    // ========================================================
+    // SIDE PANEL DRAG HANDLE
+    // ========================================================
+
+    if (
+        sidePanel.getHandleRect(
+            layout.side
+        ).contains(
+            mouseX,
+            mouseY
+        )
+    )
     {
         return Control::DragHandle;
     }
 
-    if (sidePanel.isCollapsed())
-        return Control::None;
+    // ========================================================
+    // ACTIVE TOOL CONTROLS
+    // ========================================================
 
     switch (tools.selected)
     {
-        case Tool::Grid:
+        // ----------------------------------------------------
+        // GRID SETTINGS
+        // ----------------------------------------------------
 
+        case Tool::Grid:
+        {
             return gridSettings.detectControl(
                 layout.side,
                 mouseX,
                 mouseY
             );
+        }
+
+        // ----------------------------------------------------
+        // ATOMIC VISUALIZATION SETTINGS
+        // ----------------------------------------------------
 
         case Tool::Visualization:
-
+        {
             return visualizationSettings.detectControl(
                 layout.side,
                 mouseX,
                 mouseY
             );
+        }
+
+        // ----------------------------------------------------
+        // ATOM CREATION AND EDITING
+        // ----------------------------------------------------
 
         case Tool::AddAtom:
         case Tool::EditAtom:
-
+        {
             return atomSettings.detectControl(
-                layout.side,
-                tools.selected,
-                mouseX,
-                mouseY
-            );
+            layout.side,
+            tools.selected,
+            mouseX,
+            mouseY
+        );
+        }
 
         default:
 
